@@ -25,6 +25,7 @@ const STORAGE_KEYS = {
   loginSkipped: 'rd_pro_login_skipped_v1',
   paymentSettings: 'rd_pro_payment_settings_v1',
   paymentRequests: 'rd_pro_payment_requests_v1',
+  appLanguage: 'rd_pro_language_v1',
 };
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -420,6 +421,22 @@ export function loadPaymentRequests(): PremiumPaymentRequest[] {
 
 export function savePaymentRequests(requests: PremiumPaymentRequest[]): void {
   writeJson(STORAGE_KEYS.paymentRequests, requests);
+}
+
+export function loadAppLanguage(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.appLanguage) || 'mr';
+  } catch {
+    return 'mr';
+  }
+}
+
+export function saveAppLanguage(code: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.appLanguage, code);
+  } catch {
+    // Ignore
+  }
 }
 
 export function generateTicketNo(existing: CustomerJob[]): string {

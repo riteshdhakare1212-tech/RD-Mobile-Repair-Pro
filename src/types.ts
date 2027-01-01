@@ -83,6 +83,11 @@ export interface CustomerJob {
   photos?: string[];
   lockType?: DeviceLockType;
   lockValue?: string;
+  customerEmail?: string;
+  accessories?: string[];
+  otherAccessory?: string;
+  noticeLanguage?: string;
+  customerAgreedNotice?: boolean;
   createdAt: string;
   updatedAt: string;
 }

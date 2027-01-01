@@ -25,6 +25,7 @@ import {
   ShopUser,
 } from '../types';
 import { formatCompactCount, formatRelativeDate, getInitials } from '../lib/assets';
+import { INDIAN_LANGUAGES, LanguageCode } from '../lib/languages';
 import { parseVideoUrl } from '../lib/videoUrl';
 import { AuthPanel } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -62,6 +63,8 @@ interface MyAccountViewProps {
   onSavePaymentSettings: (settings: PaymentSettings) => void;
   onCancelPremium: () => void;
   onGoToUpload: () => void;
+  language: LanguageCode;
+  onChangeLanguage: (lang: LanguageCode) => void;
   onNotify: (text: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
@@ -85,6 +88,8 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
   onSavePaymentSettings,
   onCancelPremium,
   onGoToUpload,
+  language,
+  onChangeLanguage,
   onNotify,
 }) => {
   const [editing, setEditing] = useState(false);
@@ -457,6 +462,22 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
             </p>
           </div>
           <div className="space-y-2.5">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                Notice & Voice Language (India)
+              </label>
+              <select
+                value={language}
+                onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
+                className="w-full min-h-[42px] rounded-xl bg-[#060A12] border border-slate-800 px-3 text-xs font-medium text-white focus:outline-none focus:border-blue-500"
+              >
+                {INDIAN_LANGUAGES.map((lang) => (
+                  <option key={lang.code} value={lang.code}>
+                    {lang.nativeName} ({lang.englishName})
+                  </option>
+                ))}
+              </select>
+            </div>
             <PWAInstallButton />
             <div className="flex flex-col sm:flex-row gap-2.5">
               <button

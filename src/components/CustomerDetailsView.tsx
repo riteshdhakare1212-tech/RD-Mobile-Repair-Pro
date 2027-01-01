@@ -19,6 +19,13 @@ import {
   Lock,
   Eye,
   EyeOff,
+  Mail,
+  MessageSquare,
+  Send,
+  Globe,
+  Megaphone,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
@@ -31,6 +38,15 @@ import {
 } from '../types';
 import { formatINR, formatRelativeDate } from '../lib/assets';
 import {
+  ACCESSORY_OPTIONS,
+  formatNoticeForMessage,
+  getAccessoryLabel,
+  getLanguageMeta,
+  INDIAN_LANGUAGES,
+  LanguageCode,
+  REPAIR_NOTICES,
+} from '../lib/languages';
+import {
   compressImageFile,
   createPhotoKey,
   deletePhotoBlob,
@@ -42,11 +58,16 @@ import {
   DevicePatternPreview,
   getLockTypeLabel,
 } from './DeviceLockPicker';
+import { VoiceMicButton } from './VoiceMicButton';
 
 interface CustomerDetailsViewProps {
   customers: CustomerJob[];
   currentUser: ShopUser | null;
-  onAddCustomer: (data: Omit<CustomerJob, 'id' | 'ownerId' | 'ticketNo' | 'createdAt' | 'updatedAt'>) => void;
+  language: LanguageCode;
+  onChangeLanguage: (lang: LanguageCode) => void;
+  onAddCustomer: (
+    data: Omit<CustomerJob, 'id' | 'ownerId' | 'ticketNo' | 'createdAt' | 'updatedAt'>
+  ) => CustomerJob;
   onUpdateCustomer: (id: string, patch: Partial<CustomerJob>) => void;
   onDeleteCustomer: (id: string) => void;
   onRequireAuth: () => void;
@@ -67,6 +88,7 @@ const STATUS_META: Record<
 interface FormState {
   customerName: string;
   phone: string;
+  customerEmail: string;
   model: string;
   imei: string;
   category: RepairCategory;
@@ -78,11 +100,17 @@ interface FormState {
   notes: string;
   lockType: DeviceLockType;
   lockValue: string;
+  accessories: string[];
+  otherAccessory: string;
+  noticeLanguage: LanguageCode;
+  customerAgreedNotice: boolean;
+  includeNoticeInReceipt: boolean;
 }
 
-const EMPTY_FORM: FormState = {
+const makeEmptyForm = (defaultLang: LanguageCode): FormState => ({
   customerName: '',
   phone: '',
+  customerEmail: '',
   model: '',
   imei: '',
   category: RepairCategory.HARDWARE,
@@ -94,15 +122,27 @@ const EMPTY_FORM: FormState = {
   notes: '',
   lockType: 'none',
   lockValue: '',
-};
+  accessories: [],
+  otherAccessory: '',
+  noticeLanguage: defaultLang,
+  customerAgreedNotice: false,
+  includeNoticeInReceipt: true,
+});
+
+function appendSpokenText(existing: string, spoken: string): string {
+  const trimmed = existing.trim();
+  return trimmed ? `${trimmed} ${spoken}` : spoken;
+}
 
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   customers,
   currentUser,
+  language,
+  onChangeLanguage,
   onAddCustomer,
   onUpdateCustomer,
   onDeleteCustomer,
-  onRequireAuth,
+  onRequireAuth: _onRequireAuth,
   onNotify,
 }) => {
   const [search, setSearch] = useState('');
@@ -111,7 +151,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [editingJob, setEditingJob] = useState<CustomerJob | null>(null);
   const [selectedJob, setSelectedJob] = useState<CustomerJob | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [form, setForm] = useState<FormState>(() => makeEmptyForm(language));
   const [formError, setFormError] = useState('');
   const [existingPhotoKeys, setExistingPhotoKeys] = useState<string[]>([]);
   const [removedPhotoKeys, setRemovedPhotoKeys] = useState<string[]>([]);
@@ -122,6 +162,10 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [savingForm, setSavingForm] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [showDetailLock, setShowDetailLock] = useState(false);
+  const [showDetailNotice, setShowDetailNotice] = useState(false);
+  const [sendSheetJob, setSendSheetJob] = useState<CustomerJob | null>(null);
+  const [sendSheetLang, setSendSheetLang] = useState<LanguageCode>(language);
+  const [sendSheetIncludeNotice, setSendSheetIncludeNotice] = useState(true);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -189,7 +233,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
 
   const openNewForm = () => {
     setEditingJob(null);
-    setForm(EMPTY_FORM);
+    setForm(makeEmptyForm(language));
     setFormError('');
     resetPhotoState([]);
     setIsFormOpen(true);
@@ -200,6 +244,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     setForm({
       customerName: job.customerName,
       phone: job.phone,
+      customerEmail: job.customerEmail ?? '',
       model: job.model,
       imei: job.imei,
       category: job.category,
@@ -211,12 +256,27 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       notes: job.notes ?? '',
       lockType: job.lockType ?? 'none',
       lockValue: job.lockValue ?? '',
+      accessories: job.accessories ?? [],
+      otherAccessory: job.otherAccessory ?? '',
+      noticeLanguage: (job.noticeLanguage as LanguageCode) || language,
+      customerAgreedNotice: Boolean(job.customerAgreedNotice),
+      includeNoticeInReceipt: true,
     });
     setFormError('');
     resetPhotoState(job.photos ?? []);
     setSelectedJob(null);
     setShowDetailLock(false);
+    setShowDetailNotice(false);
     setIsFormOpen(true);
+  };
+
+  const toggleAccessory = (id: string) => {
+    setForm((prev) => ({
+      ...prev,
+      accessories: prev.accessories.includes(id)
+        ? prev.accessories.filter((item) => item !== id)
+        : [...prev.accessories, id],
+    }));
   };
 
   const handlePhotoFilesSelected = async (files: FileList | null) => {
@@ -290,11 +350,14 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       const finalPhotos = [...existingPhotoKeys, ...savedNewKeys];
       const cleanedLockValue = form.lockType === 'none' ? '' : form.lockValue.trim();
       const finalLockType: DeviceLockType = cleanedLockValue ? form.lockType : 'none';
+      const cleanedEmail = form.customerEmail.trim();
+      const cleanedOtherAcc = form.otherAccessory.trim();
 
       if (editingJob) {
         onUpdateCustomer(editingJob.id, {
           customerName: form.customerName.trim(),
           phone: form.phone.trim(),
+          customerEmail: cleanedEmail || undefined,
           model: form.model.trim(),
           imei: form.imei.trim(),
           category: form.category,
@@ -307,12 +370,17 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           photos: finalPhotos,
           lockType: finalLockType,
           lockValue: cleanedLockValue,
+          accessories: form.accessories,
+          otherAccessory: cleanedOtherAcc || undefined,
+          noticeLanguage: form.noticeLanguage,
+          customerAgreedNotice: form.customerAgreedNotice,
         });
         onNotify(`Updated ${editingJob.ticketNo} for ${form.customerName.trim()}`, 'success');
       } else {
-        onAddCustomer({
+        const createdJob = onAddCustomer({
           customerName: form.customerName.trim(),
           phone: form.phone.trim(),
+          customerEmail: cleanedEmail || undefined,
           model: form.model.trim(),
           imei: form.imei.trim(),
           category: form.category,
@@ -325,8 +393,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           photos: finalPhotos,
           lockType: finalLockType,
           lockValue: cleanedLockValue,
+          accessories: form.accessories,
+          otherAccessory: cleanedOtherAcc || undefined,
+          noticeLanguage: form.noticeLanguage,
+          customerAgreedNotice: form.customerAgreedNotice,
         });
-        onNotify(`Registered repair job for ${form.customerName.trim()}`, 'success');
+        onNotify(`Saved ${createdJob.ticketNo} — ready to send via SMS, Email or WhatsApp.`, 'success');
+        setSendSheetJob(createdJob);
+        setSendSheetLang(form.noticeLanguage);
+        setSendSheetIncludeNotice(form.includeNoticeInReceipt);
       }
       resetPhotoState([]);
       setIsFormOpen(false);
@@ -338,29 +413,83 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
     }
   };
 
-  const handleCopyReceipt = async (job: CustomerJob) => {
+  const buildReceiptText = (
+    job: CustomerJob,
+    includeNotice = true,
+    overrideLang?: LanguageCode
+  ): string => {
+    const lang = overrideLang ?? (job.noticeLanguage as LanguageCode) ?? language;
     const total = job.partsCost + job.labourCost;
     const shop = currentUser?.shopName ?? 'RD Mobile Repair Pro';
-    const text = [
+    const itemLabels = [
+      ...(job.accessories ?? []).map((id) => getAccessoryLabel(id, lang)),
+      ...(job.otherAccessory ? [job.otherAccessory] : []),
+    ];
+
+    const lines = [
       `${shop} — Repair Job Slip`,
       `Ticket: ${job.ticketNo}`,
       `Customer: ${job.customerName} (${job.phone})`,
+      job.customerEmail ? `Email: ${job.customerEmail}` : null,
       `Device: ${job.model}`,
       job.imei ? `IMEI: ${job.imei}` : null,
       `Problem: ${job.problem}`,
       `Category: ${job.category}`,
+      itemLabels.length > 0 ? `Received Items: ${itemLabels.join(', ')}` : null,
       `Status: ${job.status}`,
       `Parts Cost: ${formatINR(job.partsCost)}`,
       `Labour Charges: ${formatINR(job.labourCost)}`,
       `Total Charges: ${formatINR(total)}`,
       job.warrantyDays > 0 ? `Warranty: ${job.warrantyDays} days` : null,
-    ]
-      .filter(Boolean)
-      .join('\n');
+      includeNotice ? '' : null,
+      includeNotice ? formatNoticeForMessage(lang) : null,
+    ];
 
+    return lines.filter((line): line is string => line !== null).join('\n');
+  };
+
+  const buildSmsHref = (
+    job: CustomerJob,
+    includeNotice = true,
+    overrideLang?: LanguageCode
+  ) => {
+    const phoneDigits = job.phone.replace(/[^\d+]/g, '');
+    const body = encodeURIComponent(buildReceiptText(job, includeNotice, overrideLang));
+    return `sms:${phoneDigits}?body=${body}`;
+  };
+
+  const buildMailtoHref = (
+    job: CustomerJob,
+    includeNotice = true,
+    overrideLang?: LanguageCode
+  ) => {
+    const shop = currentUser?.shopName ?? 'RD Mobile Repair Pro';
+    const recipient = (job.customerEmail ?? '').trim();
+    const subject = encodeURIComponent(`${shop} — Repair Job Slip (${job.ticketNo})`);
+    const body = encodeURIComponent(buildReceiptText(job, includeNotice, overrideLang));
+    return `mailto:${encodeURIComponent(recipient)}?subject=${subject}&body=${body}`;
+  };
+
+  const buildWhatsAppHref = (
+    job: CustomerJob,
+    includeNotice = true,
+    overrideLang?: LanguageCode
+  ) => {
+    const rawDigits = job.phone.replace(/\D/g, '');
+    const waNumber = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
+    const text = encodeURIComponent(buildReceiptText(job, includeNotice, overrideLang));
+    return `https://wa.me/${waNumber}?text=${text}`;
+  };
+
+  const handleCopyReceipt = async (
+    job: CustomerJob,
+    includeNotice = true,
+    overrideLang?: LanguageCode
+  ) => {
+    const text = buildReceiptText(job, includeNotice, overrideLang);
     try {
       await navigator.clipboard.writeText(text);
-      onNotify('Job slip copied — ready to share on WhatsApp or SMS.', 'success');
+      onNotify('Job slip copied — ready to share on WhatsApp, Email or SMS.', 'success');
     } catch {
       onNotify('Could not copy automatically. Please copy manually.', 'error');
     }
@@ -388,14 +517,31 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               : 'Register customer repairs, track status, parts cost & labour charges'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNewForm}
-          className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] px-5 text-sm font-semibold text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          New Customer
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex items-center">
+            <Globe className="h-4 w-4 text-blue-400 absolute left-3 pointer-events-none" />
+            <select
+              value={language}
+              onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
+              aria-label="Notice and Voice Language"
+              className="min-h-[44px] rounded-xl bg-[#0D1526] border border-slate-800 pl-9 pr-3 text-xs font-semibold text-slate-100 focus:outline-none focus:border-blue-500 cursor-pointer max-w-[170px]"
+            >
+              {INDIAN_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.nativeName} · {lang.englishName}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={openNewForm}
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.99] px-5 text-sm font-semibold text-white transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            New Customer
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -501,6 +647,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 onClick={() => {
                   setConfirmDeleteId(null);
                   setShowDetailLock(false);
+                  setShowDetailNotice(false);
                   setSelectedJob(job);
                 }}
                 role="button"
@@ -509,6 +656,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     setShowDetailLock(false);
+                    setShowDetailNotice(false);
                     setSelectedJob(job);
                   }
                 }}
@@ -635,12 +783,48 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   {activeDetailJob.imei || 'Not recorded'}
                 </p>
               </div>
+              {activeDetailJob.customerEmail && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs text-slate-400">Customer Email</p>
+                  <a
+                    href={buildMailtoHref(activeDetailJob, true)}
+                    className="inline-flex items-center gap-1.5 text-blue-400 hover:text-blue-300 mt-0.5 break-all"
+                  >
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    {activeDetailJob.customerEmail}
+                  </a>
+                </div>
+              )}
               <div className="sm:col-span-2">
                 <p className="text-xs text-slate-400">Repair Problem</p>
                 <p className="text-slate-100 mt-0.5 leading-relaxed">
                   {activeDetailJob.problem}
                 </p>
               </div>
+              {((activeDetailJob.accessories && activeDetailJob.accessories.length > 0) ||
+                activeDetailJob.otherAccessory) && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs text-slate-400 mb-1.5">Received Items / Accessories</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(activeDetailJob.accessories ?? []).map((id) => (
+                      <span
+                        key={id}
+                        className="rounded-lg bg-[#131E36] border border-slate-700/70 px-2.5 py-1 text-[11px] font-medium text-slate-200"
+                      >
+                        {getAccessoryLabel(
+                          id,
+                          (activeDetailJob.noticeLanguage as LanguageCode) || language
+                        )}
+                      </span>
+                    ))}
+                    {activeDetailJob.otherAccessory && (
+                      <span className="rounded-lg bg-[#131E36] border border-blue-500/40 px-2.5 py-1 text-[11px] font-medium text-blue-200">
+                        {activeDetailJob.otherAccessory}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
               {activeDetailJob.notes && (
                 <div className="sm:col-span-2">
                   <p className="text-xs text-slate-400">Technician Notes</p>
@@ -691,6 +875,59 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                     )}
                   </div>
                 )}
+
+              {/* Important Notice Summary in Job Detail */}
+              {(() => {
+                const detailLang = (activeDetailJob.noticeLanguage as LanguageCode) || language;
+                const detailMeta = getLanguageMeta(detailLang);
+                const detailNotice = REPAIR_NOTICES[detailLang] ?? REPAIR_NOTICES.en;
+                return (
+                  <div className="sm:col-span-2 rounded-xl bg-amber-500/5 border border-amber-500/25 p-3.5 space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowDetailNotice((v) => !v)}
+                      className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                        <Megaphone className="h-3.5 w-3.5 shrink-0" />
+                        Important Notice ({detailMeta.nativeName})
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
+                        <span
+                          className={
+                            activeDetailJob.customerAgreedNotice
+                              ? 'text-emerald-400 font-semibold'
+                              : 'text-slate-400'
+                          }
+                        >
+                          {activeDetailJob.customerAgreedNotice ? 'Agreed' : 'Tap to read'}
+                        </span>
+                        {showDetailNotice ? (
+                          <ChevronUp className="h-4 w-4 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-slate-400" />
+                        )}
+                      </span>
+                    </button>
+                    {showDetailNotice && (
+                      <div
+                        dir={detailMeta.dir}
+                        className="text-xs text-slate-200 leading-relaxed space-y-1.5 pt-2 border-t border-amber-500/20"
+                      >
+                        <p className="font-semibold text-amber-200">{detailNotice.title}</p>
+                        <p>{detailNotice.intro}</p>
+                        <ol className="list-decimal list-inside space-y-0.5 text-slate-300">
+                          {detailNotice.points.map((pt, i) => (
+                            <li key={i}>{pt}</li>
+                          ))}
+                        </ol>
+                        <p className="text-amber-100/90 pt-1">{detailNotice.special}</p>
+                        <p className="text-slate-400 font-medium">{detailNotice.closing}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Saved Mobile Photos inside Job Details */}
@@ -764,11 +1001,41 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
               </div>
             </div>
 
+            {/* Send Receipt via SMS / Email / WhatsApp */}
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-slate-400">Send Details &amp; Notice to Customer</p>
+              <div className="grid grid-cols-3 gap-2">
+                <a
+                  href={buildSmsHref(activeDetailJob, true)}
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+                  SMS
+                </a>
+                <a
+                  href={buildMailtoHref(activeDetailJob, true)}
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-sky-600/90 hover:bg-sky-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                >
+                  <Mail className="h-3.5 w-3.5 shrink-0" />
+                  Email
+                </a>
+                <a
+                  href={buildWhatsAppHref(activeDetailJob, true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-green-600/90 hover:bg-green-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                >
+                  <Send className="h-3.5 w-3.5 shrink-0" />
+                  WhatsApp
+                </a>
+              </div>
+            </div>
+
             {/* Action Buttons */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => handleCopyReceipt(activeDetailJob)}
+                onClick={() => handleCopyReceipt(activeDetailJob, true)}
                 className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-[#131E36] hover:bg-[#1A2947] border border-slate-700/70 text-xs font-semibold text-slate-100 whitespace-nowrap cursor-pointer"
               >
                 <Copy className="h-3.5 w-3.5" />
@@ -850,121 +1117,180 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
             </div>
 
             <form onSubmit={handleSaveForm} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Customer Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.customerName}
-                    onChange={(e) => setForm({ ...form, customerName: e.target.value })}
-                    placeholder="e.g. Rahul Verma"
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Phone Number *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    placeholder="10-digit mobile number"
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm font-mono tabular-nums text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
+              {(() => {
+                const activeVoiceLocale = getLanguageMeta(form.noticeLanguage).speechLocale;
+                return (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1">
+                          Customer Name *
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            value={form.customerName}
+                            onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+                            placeholder="e.g. Rahul Verma"
+                            className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                          />
+                          <VoiceMicButton
+                            langLocale={activeVoiceLocale}
+                            label="Speak customer name"
+                            onNotify={onNotify}
+                            onResult={(text) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                customerName: appendSpokenText(prev.customerName, text),
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1">
+                          Phone Number *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={form.phone}
+                          onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                          placeholder="10-digit mobile number"
+                          className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm font-mono tabular-nums text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Mobile Model *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={form.model}
-                    onChange={(e) => setForm({ ...form, model: e.target.value })}
-                    placeholder="e.g. Samsung S23 Ultra"
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1">
-                    <span>IMEI Number</span>
-                    <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-                      {form.imei.length}/15
-                    </span>
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={17}
-                    value={form.imei}
-                    onChange={(e) =>
-                      setForm({ ...form, imei: e.target.value.replace(/[^0-9]/g, '') })
-                    }
-                    placeholder="15-digit IMEI"
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm font-mono tabular-nums text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1">
+                        Customer Email ID (Optional — for sending slip)
+                      </label>
+                      <input
+                        type="email"
+                        value={form.customerEmail}
+                        onChange={(e) => setForm({ ...form, customerEmail: e.target.value })}
+                        placeholder="e.g. customer@gmail.com"
+                        className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Repair Category
-                  </label>
-                  <select
-                    value={form.category}
-                    onChange={(e) =>
-                      setForm({ ...form, category: e.target.value as RepairCategory })
-                    }
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3 text-sm text-white focus:outline-none focus:border-blue-500"
-                  >
-                    {ALL_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Repair Status
-                  </label>
-                  <select
-                    value={form.status}
-                    onChange={(e) =>
-                      setForm({ ...form, status: e.target.value as RepairStatus })
-                    }
-                    className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3 text-sm text-white focus:outline-none focus:border-blue-500"
-                  >
-                    {ALL_STATUSES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1">
+                          Mobile Model *
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            required
+                            value={form.model}
+                            onChange={(e) => setForm({ ...form, model: e.target.value })}
+                            placeholder="e.g. Samsung S23 Ultra"
+                            className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                          />
+                          <VoiceMicButton
+                            langLocale={activeVoiceLocale}
+                            label="Speak mobile model"
+                            onNotify={onNotify}
+                            onResult={(text) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                model: appendSpokenText(prev.model, text),
+                              }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="flex items-center justify-between text-xs font-medium text-slate-300 mb-1">
+                          <span>IMEI Number</span>
+                          <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                            {form.imei.length}/15
+                          </span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={17}
+                          value={form.imei}
+                          onChange={(e) =>
+                            setForm({ ...form, imei: e.target.value.replace(/[^0-9]/g, '') })
+                          }
+                          placeholder="15-digit IMEI"
+                          className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm font-mono tabular-nums text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Repair Problem *
-                </label>
-                <textarea
-                  required
-                  rows={2}
-                  value={form.problem}
-                  onChange={(e) => setForm({ ...form, problem: e.target.value })}
-                  placeholder="Describe fault symptoms (e.g. No power, dead boot, broken display, slow charging)"
-                  className="w-full rounded-xl bg-[#060A12] border border-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 resize-none"
-                />
-              </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1">
+                          Repair Category
+                        </label>
+                        <select
+                          value={form.category}
+                          onChange={(e) =>
+                            setForm({ ...form, category: e.target.value as RepairCategory })
+                          }
+                          className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3 text-sm text-white focus:outline-none focus:border-blue-500"
+                        >
+                          {ALL_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-300 mb-1">
+                          Repair Status
+                        </label>
+                        <select
+                          value={form.status}
+                          onChange={(e) =>
+                            setForm({ ...form, status: e.target.value as RepairStatus })
+                          }
+                          className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3 text-sm text-white focus:outline-none focus:border-blue-500"
+                        >
+                          {ALL_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-medium text-slate-300">
+                          Repair Problem *
+                        </label>
+                        <VoiceMicButton
+                          langLocale={activeVoiceLocale}
+                          label="Speak repair problem"
+                          onNotify={onNotify}
+                          onResult={(text) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              problem: appendSpokenText(prev.problem, text),
+                            }))
+                          }
+                        />
+                      </div>
+                      <textarea
+                        required
+                        rows={2}
+                        value={form.problem}
+                        onChange={(e) => setForm({ ...form, problem: e.target.value })}
+                        placeholder="Describe fault symptoms (e.g. No power, dead boot, broken display, slow charging)"
+                        className="w-full rounded-xl bg-[#060A12] border border-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 resize-none"
+                      />
+                    </div>
+                  </>
+                );
+              })()}
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
@@ -1012,10 +1338,83 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </span>
               </div>
 
+              {/* Received Items / Accessories Checklist */}
+              <div className="rounded-xl bg-[#060A12] border border-slate-800/80 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-slate-200">
+                    Received Items with Phone
+                  </label>
+                  {form.accessories.length > 0 && (
+                    <span className="text-[11px] text-blue-400 font-medium tabular-nums">
+                      {form.accessories.length} selected
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ACCESSORY_OPTIONS.map((item) => {
+                    const selected = form.accessories.includes(item.id);
+                    const chipLabel =
+                      form.noticeLanguage === 'mr'
+                        ? item.mr
+                        : form.noticeLanguage === 'hi'
+                          ? item.hi
+                          : item.en;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => toggleAccessory(item.id)}
+                        className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-medium border transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-blue-600 border-blue-500 text-white'
+                            : 'bg-[#0D1526] border-slate-700/80 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        {chipLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={form.otherAccessory}
+                    onChange={(e) => setForm({ ...form, otherAccessory: e.target.value })}
+                    placeholder="Other item received (e.g. pouch, earphones, broken lens)"
+                    className="w-full min-h-[40px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                  <VoiceMicButton
+                    langLocale={getLanguageMeta(form.noticeLanguage).speechLocale}
+                    label="Speak other received item"
+                    onNotify={onNotify}
+                    onResult={(text) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        otherAccessory: appendSpokenText(prev.otherAccessory, text),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
-                  Notes (Optional)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-slate-300">
+                    Notes (Optional)
+                  </label>
+                  <VoiceMicButton
+                    langLocale={getLanguageMeta(form.noticeLanguage).speechLocale}
+                    label="Speak notes"
+                    onNotify={onNotify}
+                    onResult={(text) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        notes: appendSpokenText(prev.notes, text),
+                      }))
+                    }
+                  />
+                </div>
                 <input
                   type="text"
                   value={form.notes}
@@ -1033,6 +1432,84 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   setForm((prev) => ({ ...prev, lockType: nextType, lockValue: nextValue }))
                 }
               />
+
+              {/* Important Customer Repair Notice (All 22 Indian Languages + English) */}
+              {(() => {
+                const noticeMeta = getLanguageMeta(form.noticeLanguage);
+                const notice = REPAIR_NOTICES[form.noticeLanguage] ?? REPAIR_NOTICES.en;
+                return (
+                  <div className="rounded-xl bg-amber-500/5 border border-amber-500/30 p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                        <Megaphone className="h-4 w-4 shrink-0" />
+                        Important Customer Notice
+                      </span>
+                      <select
+                        value={form.noticeLanguage}
+                        onChange={(e) => {
+                          const nextLang = e.target.value as LanguageCode;
+                          setForm((prev) => ({ ...prev, noticeLanguage: nextLang }));
+                          onChangeLanguage(nextLang);
+                        }}
+                        aria-label="Important Notice Language"
+                        className="min-h-[36px] rounded-lg bg-[#060A12] border border-amber-500/35 px-2.5 text-xs font-medium text-white focus:outline-none focus:border-amber-400 cursor-pointer"
+                      >
+                        {INDIAN_LANGUAGES.map((lang) => (
+                          <option key={lang.code} value={lang.code}>
+                            {lang.nativeName} · {lang.englishName}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div
+                      dir={noticeMeta.dir}
+                      className="max-h-48 overflow-y-auto rounded-lg bg-[#060A12]/80 border border-slate-800/80 p-3 text-xs leading-relaxed text-slate-200 space-y-1.5"
+                    >
+                      <p className="font-semibold text-amber-200">{notice.title}</p>
+                      <p>{notice.intro}</p>
+                      <ol className="list-decimal list-inside space-y-0.5 text-slate-300">
+                        {notice.points.map((pt, i) => (
+                          <li key={i}>{pt}</li>
+                        ))}
+                      </ol>
+                      <p className="text-amber-100/95 pt-1 font-medium">{notice.special}</p>
+                      <p className="text-slate-400 font-medium">{notice.closing}</p>
+                    </div>
+
+                    <div className="space-y-2 pt-0.5">
+                      <label className="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.includeNoticeInReceipt}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              includeNoticeInReceipt: e.target.checked,
+                            }))
+                          }
+                          className="mt-0.5 h-4 w-4 rounded accent-blue-600 shrink-0"
+                        />
+                        <span>Include this notice in SMS / Email / WhatsApp sent to customer</span>
+                      </label>
+                      <label className="flex items-start gap-2.5 text-xs text-amber-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={form.customerAgreedNotice}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              customerAgreedNotice: e.target.checked,
+                            }))
+                          }
+                          className="mt-0.5 h-4 w-4 rounded accent-amber-500 shrink-0"
+                        />
+                        <span>Customer has been informed &amp; agrees to internal damage terms</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Mobile Photos Section */}
               <div className="space-y-2.5 pt-1">
@@ -1137,6 +1614,121 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Save Send Details to Customer Sheet */}
+      {sendSheetJob && (
+        <div
+          className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setSendSheetJob(null)}
+        >
+          <div
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-[#0D1526] border border-slate-800 p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 rounded-full bg-slate-700 mx-auto sm:hidden" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-emerald-400">
+                  Saved · {sendSheetJob.ticketNo}
+                </p>
+                <h2 className="text-lg font-bold text-white mt-0.5">
+                  Send Details to Customer
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {sendSheetJob.customerName} · {sendSheetJob.phone}
+                  {sendSheetJob.customerEmail ? ` · ${sendSheetJob.customerEmail}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSendSheetJob(null)}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Close send sheet"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-[#060A12] border border-slate-800/80 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-slate-300">Notice Language</label>
+                <select
+                  value={sendSheetLang}
+                  onChange={(e) => setSendSheetLang(e.target.value as LanguageCode)}
+                  className="min-h-[34px] rounded-lg bg-[#0D1526] border border-slate-700 px-2.5 text-xs text-white focus:outline-none focus:border-blue-500 cursor-pointer"
+                >
+                  {INDIAN_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.nativeName} · {lang.englishName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendSheetIncludeNotice}
+                  onChange={(e) => setSendSheetIncludeNotice(e.target.checked)}
+                  className="h-4 w-4 rounded accent-blue-600 shrink-0"
+                />
+                <span>Attach Important Repair Notice in message</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              <a
+                href={buildSmsHref(sendSheetJob, sendSheetIncludeNotice, sendSheetLang)}
+                className="min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors cursor-pointer"
+              >
+                <MessageSquare className="h-4 w-4" />
+                Send via SMS ({sendSheetJob.phone})
+              </a>
+              <a
+                href={buildMailtoHref(sendSheetJob, sendSheetIncludeNotice, sendSheetLang)}
+                className="min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-semibold text-white transition-colors cursor-pointer"
+              >
+                <Mail className="h-4 w-4" />
+                {sendSheetJob.customerEmail
+                  ? `Send via Email (${sendSheetJob.customerEmail})`
+                  : 'Open Email App to Send'}
+              </a>
+              <a
+                href={buildWhatsAppHref(sendSheetJob, sendSheetIncludeNotice, sendSheetLang)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-green-600 hover:bg-green-500 text-sm font-semibold text-white transition-colors cursor-pointer"
+              >
+                <Send className="h-4 w-4" />
+                Send via WhatsApp
+              </a>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopyReceipt(sendSheetJob, sendSheetIncludeNotice, sendSheetLang)
+                  }
+                  className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl bg-[#131E36] hover:bg-[#1A2947] border border-slate-700/70 text-xs font-semibold text-slate-100 cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  Copy Slip
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSendSheetJob(null)}
+                  className="min-h-[44px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 leading-relaxed text-center">
+              Tapping SMS, Email or WhatsApp opens your phone app with the full slip and notice ready to send.
+            </p>
           </div>
         </div>
       )}

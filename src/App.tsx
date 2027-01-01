@@ -17,6 +17,7 @@ import {
 } from './types';
 import {
   generateTicketNo,
+  loadAppLanguage,
   loadCustomers,
   loadFollows,
   loadLoginSkipped,
@@ -25,6 +26,7 @@ import {
   loadSessionUserId,
   loadUsers,
   loadVideos,
+  saveAppLanguage,
   saveCustomers,
   saveFollows,
   saveLoginSkipped,
@@ -34,6 +36,7 @@ import {
   saveUsers,
   saveVideos,
 } from './lib/storage';
+import { LanguageCode } from './lib/languages';
 import { deleteVideoBlob } from './lib/videoStore';
 import { deletePhotoBlob } from './lib/photoStore';
 import { getInitials } from './lib/assets';
@@ -91,6 +94,9 @@ export default function App() {
   const [paymentRequests, setPaymentRequests] = useState<PremiumPaymentRequest[]>(() =>
     loadPaymentRequests()
   );
+  const [appLanguage, setAppLanguage] = useState<LanguageCode>(
+    () => loadAppLanguage() as LanguageCode
+  );
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -103,6 +109,7 @@ export default function App() {
   useEffect(() => saveFollows(followsMap), [followsMap]);
   useEffect(() => savePaymentSettings(paymentSettings), [paymentSettings]);
   useEffect(() => savePaymentRequests(paymentRequests), [paymentRequests]);
+  useEffect(() => saveAppLanguage(appLanguage), [appLanguage]);
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
@@ -212,21 +219,20 @@ export default function App() {
   const handleAddCustomer = useCallback(
     (
       data: Omit<CustomerJob, 'id' | 'ownerId' | 'ticketNo' | 'createdAt' | 'updatedAt'>
-    ) => {
+    ): CustomerJob => {
       const nowIso = new Date().toISOString();
-      setCustomers((prev) => {
-        const nextJob: CustomerJob = {
-          ...data,
-          id: `job-${Date.now()}`,
-          ownerId: currentUser?.id ?? 'local-guest',
-          ticketNo: generateTicketNo(prev),
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-        return [nextJob, ...prev];
-      });
+      const nextJob: CustomerJob = {
+        ...data,
+        id: `job-${Date.now()}`,
+        ownerId: currentUser?.id ?? 'local-guest',
+        ticketNo: generateTicketNo(customers),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      setCustomers((prev) => [nextJob, ...prev]);
+      return nextJob;
     },
-    [currentUser]
+    [currentUser, customers]
   );
 
   const handleUpdateCustomer = useCallback((id: string, patch: Partial<CustomerJob>) => {
@@ -540,6 +546,8 @@ export default function App() {
             <CustomerDetailsView
               customers={customers}
               currentUser={currentUser}
+              language={appLanguage}
+              onChangeLanguage={setAppLanguage}
               onAddCustomer={handleAddCustomer}
               onUpdateCustomer={handleUpdateCustomer}
               onDeleteCustomer={handleDeleteCustomer}
@@ -601,6 +609,8 @@ export default function App() {
               onSavePaymentSettings={handleSavePaymentSettings}
               onCancelPremium={handleCancelPremium}
               onGoToUpload={() => setActiveTab(AppTab.UPLOAD)}
+              language={appLanguage}
+              onChangeLanguage={setAppLanguage}
               onNotify={notify}
             />
           )}
