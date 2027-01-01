@@ -90,98 +90,15 @@ export const DEFAULT_USERS: ShopUser[] = [
   },
 ];
 
-export const DEFAULT_CUSTOMERS: CustomerJob[] = [
-  {
-    id: 'job-101',
-    ownerId: 'user-rd-owner',
-    ticketNo: 'RD-1048',
-    customerName: 'Amit Sharma',
-    phone: '9893122410',
-    model: 'OnePlus 11R 5G',
-    imei: '864209061234518',
-    category: RepairCategory.CPU,
-    problem: 'Dead boot after update — Qualcomm crashdump mode, requires CPU reballing.',
-    status: RepairStatus.IN_PROGRESS,
-    partsCost: 1200,
-    labourCost: 1800,
-    notes: 'Checked primary lines: no short. Secondary buck rails fluctuating.',
-    warrantyDays: 30,
-    createdAt: hoursAgo(4),
-    updatedAt: hoursAgo(1),
-  },
-  {
-    id: 'job-102',
-    ownerId: 'user-rd-owner',
-    ticketNo: 'RD-1047',
-    customerName: 'Neha Joshi',
-    phone: '9754209812',
-    model: 'iPhone 13 Pro',
-    imei: '356812119045231',
-    category: RepairCategory.DISPLAY,
-    problem: 'Cracked outer OLED glass, touch working intermittently.',
-    status: RepairStatus.READY,
-    partsCost: 6500,
-    labourCost: 1200,
-    notes: 'Original display assembly fitted and TrueTone transferred.',
-    warrantyDays: 90,
-    createdAt: daysAgo(1),
-    updatedAt: hoursAgo(2),
-  },
-  {
-    id: 'job-103',
-    ownerId: 'user-rd-owner',
-    ticketNo: 'RD-1046',
-    customerName: 'Vikram Singh',
-    phone: '9425011298',
-    model: 'Samsung Galaxy A54 5G',
-    imei: '352910448712309',
-    category: RepairCategory.CHARGING,
-    problem: 'Slow charging and moisture warning alert on USB-C port.',
-    status: RepairStatus.RECEIVED,
-    partsCost: 450,
-    labourCost: 500,
-    notes: 'Sub-board connector corroded near VBUS pin.',
-    warrantyDays: 30,
-    createdAt: hoursAgo(7),
-    updatedAt: hoursAgo(7),
-  },
-  {
-    id: 'job-104',
-    ownerId: 'user-rd-owner',
-    ticketNo: 'RD-1045',
-    customerName: 'Priya Nair',
-    phone: '9981234091',
-    model: 'Redmi Note 12 Pro',
-    imei: '861923055412890',
-    category: RepairCategory.UFS,
-    problem: 'Stuck on logo; UFS storage health warning 90% consumed.',
-    status: RepairStatus.WAITING_PARTS,
-    partsCost: 1850,
-    labourCost: 1400,
-    notes: 'Ordered 128GB UFS 2.2 IC; data backup requested if readable.',
-    warrantyDays: 30,
-    createdAt: daysAgo(2),
-    updatedAt: daysAgo(1),
-  },
-  {
-    id: 'job-105',
-    ownerId: 'user-rd-owner',
-    ticketNo: 'RD-1044',
-    customerName: 'Deepak Meena',
-    phone: '9630445512',
-    model: 'Vivo V27 Pro',
-    imei: '867741068823412',
-    category: RepairCategory.NETWORK_IC,
-    problem: 'No service / emergency calls only after light drop.',
-    status: RepairStatus.DELIVERED,
-    partsCost: 650,
-    labourCost: 1100,
-    notes: 'Reballed RF transceiver and replaced cracked 5G filter coil.',
-    warrantyDays: 30,
-    createdAt: daysAgo(4),
-    updatedAt: daysAgo(3),
-  },
-];
+export const DEFAULT_CUSTOMERS: CustomerJob[] = [];
+
+const LEGACY_DEMO_CUSTOMERS = new Map<string, string>([
+  ['job-101', 'RD-1048'],
+  ['job-102', 'RD-1047'],
+  ['job-103', 'RD-1046'],
+  ['job-104', 'RD-1045'],
+  ['job-105', 'RD-1044'],
+]);
 
 export const DEFAULT_VIDEOS: RepairVideo[] = [
   {
@@ -401,12 +318,18 @@ export function saveSessionUserId(uid: string | null): void {
 }
 
 export function loadCustomers(): CustomerJob[] {
-  const list = readJson<CustomerJob[]>(STORAGE_KEYS.customers, []);
-  if (list.length === 0 && !localStorage.getItem(STORAGE_KEYS.customers)) {
-    writeJson(STORAGE_KEYS.customers, DEFAULT_CUSTOMERS);
-    return DEFAULT_CUSTOMERS;
+  if (!localStorage.getItem(STORAGE_KEYS.customers)) {
+    writeJson(STORAGE_KEYS.customers, []);
+    return [];
   }
-  return list;
+  const list = readJson<CustomerJob[]>(STORAGE_KEYS.customers, []);
+  const cleaned = list.filter(
+    (job) => LEGACY_DEMO_CUSTOMERS.get(job.id) !== job.ticketNo
+  );
+  if (cleaned.length !== list.length) {
+    writeJson(STORAGE_KEYS.customers, cleaned);
+  }
+  return cleaned;
 }
 
 export function saveCustomers(customers: CustomerJob[]): void {
@@ -441,6 +364,6 @@ export function generateTicketNo(existing: CustomerJob[]): string {
     const match = job.ticketNo.match(/(\d+)$/);
     const num = match ? parseInt(match[1], 10) : 1000;
     return Math.max(max, num);
-  }, 1048);
+  }, 1000);
   return `RD-${maxNum + 1}`;
 }

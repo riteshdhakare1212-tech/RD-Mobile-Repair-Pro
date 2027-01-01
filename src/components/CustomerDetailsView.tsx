@@ -446,11 +446,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       {/* Customer Job List */}
       {filteredCustomers.length === 0 ? (
         <div className="rounded-2xl bg-[#0D1526] border border-slate-800/80 p-10 text-center">
-          <p className="text-base font-semibold text-white">No repair records found</p>
+          <p className="text-base font-semibold text-white">
+            {search || statusFilter !== 'All'
+              ? 'No repair records found'
+              : 'No customer records yet'}
+          </p>
           <p className="text-sm text-slate-400 mt-1">
             {search || statusFilter !== 'All'
               ? 'Try clearing your search or status filter.'
-              : 'Tap "New Customer" to register your first mobile repair job.'}
+              : 'Tap "Add New Customer" to register your first mobile repair job.'}
           </p>
           <button
             type="button"
@@ -462,9 +466,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 openNewForm();
               }
             }}
-            className="mt-4 min-h-[44px] inline-flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 px-5 text-sm font-semibold text-white transition-colors"
+            className="mt-4 min-h-[44px] inline-flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-500 px-5 text-sm font-semibold text-white transition-colors cursor-pointer"
           >
-            {search || statusFilter !== 'All' ? 'Clear Filters' : 'Register First Customer'}
+            {search || statusFilter !== 'All' ? 'Clear Filters' : 'Add New Customer'}
           </button>
         </div>
       ) : (
