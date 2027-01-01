@@ -1,0 +1,6 @@
+{
+  "name": "RD Mobile Repair Pro",
+  "description": "Mobile repair shop management, customer job tracker, short repairing video reels, and technician training community.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RD Mobile Repair Pro</string>
+    <string name="title_activity_main">RD Mobile Repair Pro</string>
+    <string name="package_name">com.rdmobilerepair.pro</string>
+    <string name="custom_url_scheme">com.rdmobilerepair.pro</string>
+</resources>
