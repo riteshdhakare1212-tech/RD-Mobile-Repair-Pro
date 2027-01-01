@@ -6,6 +6,7 @@ export type ParsedVideoSource =
       embedUrl: string;
       thumbnailUrl: string;
       isShort: boolean;
+      isProfile?: boolean;
       openUrl: string;
     }
   | {
@@ -22,6 +23,7 @@ export type ParsedVideoSource =
       label: 'Instagram';
       shortcode: string;
       embedUrl: string;
+      isProfile?: boolean;
       openUrl: string;
     }
   | {
@@ -30,6 +32,7 @@ export type ParsedVideoSource =
       channel: string;
       postId: string;
       embedUrl: string;
+      isProfile?: boolean;
       openUrl: string;
     }
   | {
@@ -64,6 +67,22 @@ export function parseYouTubeId(rawUrl: string): { id: string; isShort: boolean }
       if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) {
         return { id: v, isShort: false };
       }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseYouTubeChannel(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim());
+    const host = url.hostname.replace(/^(www\.|m\.)/, '').toLowerCase();
+    if (host !== 'youtube.com') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (parts[0]?.startsWith('@') && parts[0].length > 1) return parts[0];
+    if ((parts[0] === 'channel' || parts[0] === 'c' || parts[0] === 'user') && parts[1]) {
+      return parts[1];
     }
     return null;
   } catch {
@@ -131,6 +150,22 @@ export function parseInstagramPost(
   }
 }
 
+export function parseInstagramProfile(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim());
+    const host = url.hostname.replace(/^(www\.|m\.)/, '').toLowerCase();
+    if (host !== 'instagram.com' && host !== 'instagr.am') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    const reserved = new Set(['reel', 'reels', 'p', 'tv', 'explore', 'accounts', 'stories', 'direct']);
+    if (parts[0] && !reserved.has(parts[0].toLowerCase())) {
+      return parts[0];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseTelegramPost(
   rawUrl: string
 ): { channel: string; postId: string } | null {
@@ -159,6 +194,22 @@ export function parseTelegramPost(
   }
 }
 
+export function parseTelegramChannelOrInvite(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim());
+    const host = url.hostname.replace(/^www\./, '').toLowerCase();
+    if (host !== 't.me' && host !== 'telegram.me' && host !== 'telegram.dog') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (parts[0]?.startsWith('+') && parts[0].length > 2) return parts[0];
+    if (parts[0] === 'joinchat' && parts[1]) return parts[1];
+    if (parts[0] === 's' && parts[1]) return parts[1];
+    if (parts[0] && /^[a-zA-Z0-9_]{4,64}$/.test(parts[0])) return parts[0];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseVideoUrl(rawUrl: string): ParsedVideoSource {
   const trimmed = rawUrl.trim();
   if (!trimmed) return { kind: 'invalid' };
@@ -181,8 +232,23 @@ export function parseVideoUrl(rawUrl: string): ParsedVideoSource {
       label: 'YouTube',
       videoId: yt.id,
       isShort: yt.isShort,
+      isProfile: false,
       embedUrl: `https://www.youtube.com/embed/${yt.id}?rel=0&modestbranding=1&playsinline=1`,
       thumbnailUrl: `https://img.youtube.com/vi/${yt.id}/hqdefault.jpg`,
+      openUrl: trimmed,
+    };
+  }
+
+  const ytChannel = parseYouTubeChannel(trimmed);
+  if (ytChannel) {
+    return {
+      kind: 'youtube',
+      label: 'YouTube',
+      videoId: ytChannel,
+      isShort: false,
+      isProfile: true,
+      embedUrl: '',
+      thumbnailUrl: '',
       openUrl: trimmed,
     };
   }
@@ -191,7 +257,7 @@ export function parseVideoUrl(rawUrl: string): ParsedVideoSource {
   if (drive) {
     return {
       kind: 'gdrive',
-      label: drive.isFolder ? 'Google Drive Folder' as 'Google Drive' : 'Google Drive',
+      label: drive.isFolder ? ('Google Drive Folder' as 'Google Drive') : 'Google Drive',
       fileId: drive.id,
       isFolder: drive.isFolder,
       embedUrl: drive.isFolder
@@ -210,7 +276,20 @@ export function parseVideoUrl(rawUrl: string): ParsedVideoSource {
       kind: 'instagram',
       label: 'Instagram',
       shortcode: ig.code,
+      isProfile: false,
       embedUrl: `https://www.instagram.com/${ig.type}/${ig.code}/embed/`,
+      openUrl: trimmed,
+    };
+  }
+
+  const igProfile = parseInstagramProfile(trimmed);
+  if (igProfile) {
+    return {
+      kind: 'instagram',
+      label: 'Instagram',
+      shortcode: igProfile,
+      isProfile: true,
+      embedUrl: '',
       openUrl: trimmed,
     };
   }
@@ -222,7 +301,21 @@ export function parseVideoUrl(rawUrl: string): ParsedVideoSource {
       label: 'Telegram',
       channel: tg.channel,
       postId: tg.postId,
+      isProfile: false,
       embedUrl: `https://t.me/${tg.channel}/${tg.postId}?embed=1&dark=1`,
+      openUrl: trimmed,
+    };
+  }
+
+  const tgInvite = parseTelegramChannelOrInvite(trimmed);
+  if (tgInvite) {
+    return {
+      kind: 'telegram',
+      label: 'Telegram',
+      channel: tgInvite,
+      postId: '',
+      isProfile: true,
+      embedUrl: '',
       openUrl: trimmed,
     };
   }

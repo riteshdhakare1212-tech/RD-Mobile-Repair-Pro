@@ -1,12 +1,107 @@
 import { RepairCategory, RepairVideo } from '../types';
-import { PREMIUM_HERO_URL, REEL_CPU_URL } from './assets';
+import {
+  PREMIUM_HERO_URL,
+  REEL_CHARGING_URL,
+  REEL_CPU_URL,
+  REEL_DISPLAY_URL,
+  REEL_UFS_URL,
+} from './assets';
 
 /**
- * Built-in shared videos & course folders bundled with the app so every user
- * who installs or updates RD Mobile Repair Pro receives them automatically.
- * Google Drive links are strictly locked behind ₹99 verified Premium access.
+ * Built-in shared videos, social channels, and course folders bundled with the app
+ * so every user who installs or updates RD Mobile Repair Pro receives them automatically.
+ * - Instagram & YouTube links are ALWAYS FREE.
+ * - Google Drive folders & Premium Telegram invite are strictly locked behind ₹99 verified Premium access.
  */
 export const SHARED_VIDEOS: RepairVideo[] = [
+  {
+    id: 'shared-ig-ritesh-dhakare',
+    authorId: 'user-rd-owner',
+    authorName: 'Ritesh Dhakare',
+    shopName: 'RD Mobile Care & Lab',
+    shopCity: 'Jamner',
+    title: 'RITESH dhakare — Official Instagram',
+    description:
+      'Follow Ritesh Dhakare on Instagram for free mobile repair reels, daily shop tips, and updates.',
+    category: RepairCategory.HARDWARE,
+    format: 'reel',
+    thumbnailUrl: REEL_DISPLAY_URL,
+    videoUrl: 'https://www.instagram.com/riteshdhakare_?cnvx=MW5oemdzOHBvMDZrMg==',
+    duration: 'Free',
+    isPremium: false,
+    likes: 0,
+    likedBy: [],
+    views: 0,
+    shares: 0,
+    comments: [],
+    createdAt: '2027-01-01T06:14:00.000Z',
+  },
+  {
+    id: 'shared-ig-matoshree-jamner',
+    authorId: 'user-rd-owner',
+    authorName: 'Ritesh Dhakare',
+    shopName: 'Matoshree Mobile Shop',
+    shopCity: 'Jamner',
+    title: 'Matoshree Mobile Shop — Instagram',
+    description:
+      'Official Instagram page of Matoshree Mobile Shop, Jamner. Free repair reels and mobile service updates.',
+    category: RepairCategory.DISPLAY,
+    format: 'reel',
+    thumbnailUrl: REEL_CHARGING_URL,
+    videoUrl: 'https://www.instagram.com/matoshreemobileshop_jamner?avpt=MXQ0anNnMjQ2bWJkdA==',
+    duration: 'Free',
+    isPremium: false,
+    likes: 0,
+    likedBy: [],
+    views: 0,
+    shares: 0,
+    comments: [],
+    createdAt: '2027-01-01T06:13:30.000Z',
+  },
+  {
+    id: 'shared-yt-matoshree-jamner',
+    authorId: 'user-rd-owner',
+    authorName: 'Ritesh Dhakare',
+    shopName: 'Matoshree Mobile Shop',
+    shopCity: 'Jamner',
+    title: 'Matoshree Mobile Shop — YouTube',
+    description:
+      'Watch free mobile repairing tutorials, Shorts, and hardware/software guides on our official YouTube channel.',
+    category: RepairCategory.SOFTWARE,
+    format: 'tutorial',
+    thumbnailUrl: REEL_UFS_URL,
+    videoUrl: 'https://youtube.com/@matoshreemobileshop_jamner?si=moBCNQmHSiQZDto2',
+    duration: 'Free',
+    isPremium: false,
+    likes: 0,
+    likedBy: [],
+    views: 0,
+    shares: 0,
+    comments: [],
+    createdAt: '2027-01-01T06:13:00.000Z',
+  },
+  {
+    id: 'shared-tg-premium-group',
+    authorId: 'user-rd-owner',
+    authorName: 'Ritesh Dhakare',
+    shopName: 'RD Mobile Care & Lab',
+    shopCity: 'Jamner',
+    title: 'Telegram — Premium Only Group',
+    description:
+      'Exclusive private Telegram channel for ₹99 verified Premium members. Unlocks only after payment verification.',
+    category: RepairCategory.SOFTWARE,
+    format: 'tutorial',
+    thumbnailUrl: PREMIUM_HERO_URL,
+    videoUrl: 'https://t.me/+CZS68rNK4KEwMGE1',
+    duration: 'Telegram',
+    isPremium: true,
+    likes: 0,
+    likedBy: [],
+    views: 0,
+    shares: 0,
+    comments: [],
+    createdAt: '2027-01-01T06:12:30.000Z',
+  },
   {
     id: 'shared-gdrive-level-1',
     authorId: 'user-rd-owner',

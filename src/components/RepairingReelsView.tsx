@@ -98,7 +98,7 @@ const VideoMedia: React.FC<{
     [video.videoUrl]
   );
 
-  if (parsedRemote?.kind === 'youtube' && !isLocked && playing) {
+  if (parsedRemote?.kind === 'youtube' && !parsedRemote.isProfile && !isLocked && playing) {
     return (
       <iframe
         src={`${parsedRemote.embedUrl}&autoplay=1&mute=${muted ? '1' : '0'}`}
@@ -122,7 +122,7 @@ const VideoMedia: React.FC<{
     );
   }
 
-  if (parsedRemote?.kind === 'instagram' && !isLocked && playing) {
+  if (parsedRemote?.kind === 'instagram' && !parsedRemote.isProfile && !isLocked && playing) {
     return (
       <iframe
         src={parsedRemote.embedUrl}
@@ -134,7 +134,7 @@ const VideoMedia: React.FC<{
     );
   }
 
-  if (parsedRemote?.kind === 'telegram' && !isLocked && playing) {
+  if (parsedRemote?.kind === 'telegram' && !parsedRemote.isProfile && !isLocked && playing) {
     return (
       <iframe
         src={parsedRemote.embedUrl}
@@ -143,6 +143,56 @@ const VideoMedia: React.FC<{
         allow="autoplay; encrypted-media; fullscreen"
         allowFullScreen
       />
+    );
+  }
+
+  if (
+    parsedRemote &&
+    (parsedRemote.kind === 'youtube' ||
+      parsedRemote.kind === 'instagram' ||
+      parsedRemote.kind === 'telegram') &&
+    parsedRemote.isProfile &&
+    !isLocked &&
+    playing
+  ) {
+    const accent =
+      parsedRemote.kind === 'youtube'
+        ? 'bg-red-600 hover:bg-red-500'
+        : parsedRemote.kind === 'instagram'
+          ? 'bg-gradient-to-r from-pink-600 via-rose-500 to-amber-500 hover:opacity-95'
+          : 'bg-sky-600 hover:bg-sky-500';
+    const buttonText =
+      parsedRemote.kind === 'youtube'
+        ? 'Open YouTube Channel'
+        : parsedRemote.kind === 'instagram'
+          ? 'Open Instagram Profile'
+          : 'Join Premium Telegram';
+    return (
+      <div className="relative w-full h-full bg-[#060A12] flex items-center justify-center">
+        <img
+          src={video.thumbnailUrl}
+          alt={video.title}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-35"
+        />
+        <div className="relative z-10 flex flex-col items-center text-center px-6 gap-3">
+          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-black/70 border border-slate-700 text-slate-100">
+            {parsedRemote.label}
+            {video.isPremium ? ` · Premium` : ' · Free'}
+          </span>
+          <p className="text-lg font-bold text-white leading-snug">{video.title}</p>
+          <a
+            href={parsedRemote.openUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold text-white shadow-lg transition-all cursor-pointer ${accent}`}
+          >
+            <ExternalLink className="h-4 w-4" />
+            {buttonText}
+          </a>
+        </div>
+      </div>
     );
   }
 
@@ -713,9 +763,11 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                     <ExternalLink className="h-3 w-3" />
                     {(() => {
                       const p = parseVideoUrl(activeReel.videoUrl);
-                      return p.kind === 'gdrive' && p.isFolder
-                        ? 'Open Drive Folder'
-                        : 'Open Video Link';
+                      if (p.kind === 'gdrive' && p.isFolder) return 'Open Drive Folder';
+                      if (p.kind === 'youtube' && p.isProfile) return 'Open YouTube Channel';
+                      if (p.kind === 'instagram' && p.isProfile) return 'Open Instagram';
+                      if (p.kind === 'telegram' && p.isProfile) return 'Join Premium Telegram';
+                      return 'Open Video Link';
                     })()}
                   </a>
                 )}

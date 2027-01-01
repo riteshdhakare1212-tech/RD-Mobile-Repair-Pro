@@ -144,7 +144,7 @@ export const UploadVideoView: React.FC<UploadVideoViewProps> = ({
     setVideoUrlInput(nextVal);
     const parsed = parseVideoUrl(nextVal);
     if (parsed.kind === 'youtube') {
-      setThumbnailUrl(parsed.thumbnailUrl);
+      if (parsed.thumbnailUrl) setThumbnailUrl(parsed.thumbnailUrl);
       setFormat(parsed.isShort ? 'reel' : 'tutorial');
       setIsPremium(false);
     } else if (parsed.kind === 'instagram') {
