@@ -40,7 +40,7 @@ jobs:
 
       - name: Install dependencies & build web app
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
 
       - name: Back up custom Android config & RD icons
