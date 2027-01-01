@@ -19,6 +19,7 @@ const STORAGE_KEYS = {
   customers: 'rd_pro_customers_v1',
   videos: 'rd_pro_videos_v1',
   follows: 'rd_pro_follows_v1',
+  loginSkipped: 'rd_pro_login_skipped_v1',
 };
 
 const now = Date.now();
@@ -298,20 +299,32 @@ export function saveUsers(users: ShopUser[]): void {
 export function loadSessionUserId(): string | null {
   try {
     const val = localStorage.getItem(STORAGE_KEYS.sessionUserId);
-    // First-time visit defaults to Ritesh's shop owner account so Customer Details works immediately
-    if (val === null) {
-      localStorage.setItem(STORAGE_KEYS.sessionUserId, DEFAULT_USERS[0].id);
-      return DEFAULT_USERS[0].id;
-    }
-    return val === '' ? null : val;
+    if (!val) return null;
+    return val;
   } catch {
-    return DEFAULT_USERS[0].id;
+    return null;
   }
 }
 
 export function saveSessionUserId(uid: string | null): void {
   try {
     localStorage.setItem(STORAGE_KEYS.sessionUserId, uid ?? '');
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadLoginSkipped(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_KEYS.loginSkipped) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveLoginSkipped(skipped: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.loginSkipped, skipped ? 'true' : 'false');
   } catch {
     // Ignore
   }

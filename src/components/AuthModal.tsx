@@ -16,6 +16,7 @@ interface AuthPanelProps {
     specialty: RepairCategory;
   }) => { ok: boolean; error?: string };
   onClose?: () => void;
+  onSkip?: () => void;
   heading?: string;
 }
 
@@ -24,6 +25,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
   onSignIn,
   onSignUp,
   onClose,
+  onSkip,
   heading = 'Sign in to RD Mobile Repair Pro',
 }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
@@ -84,16 +86,24 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
             </p>
           </div>
         </div>
-        {onClose && (
+        {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
             aria-label="Close sign in"
           >
             <X className="h-5 w-5" />
           </button>
-        )}
+        ) : onSkip ? (
+          <button
+            type="button"
+            onClick={onSkip}
+            className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-blue-400 hover:text-blue-300 hover:bg-slate-800/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Skip
+          </button>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#060A12] border border-slate-800/80 mb-5">
@@ -237,6 +247,16 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({
         >
           {mode === 'login' ? 'Log In' : 'Register Shop Account'}
         </button>
+
+        {onSkip && (
+          <button
+            type="button"
+            onClick={onSkip}
+            className="w-full min-h-[44px] rounded-xl bg-[#131E36] hover:bg-[#1A2947] border border-slate-700/70 text-slate-200 text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Skip for now
+          </button>
+        )}
       </form>
 
       {mode === 'login' && (quickOwner || quickAdmin) && (

@@ -17,11 +17,13 @@ import {
   generateTicketNo,
   loadCustomers,
   loadFollows,
+  loadLoginSkipped,
   loadSessionUserId,
   loadUsers,
   loadVideos,
   saveCustomers,
   saveFollows,
+  saveLoginSkipped,
   saveSessionUserId,
   saveUsers,
   saveVideos,
@@ -73,6 +75,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>(AppTab.CUSTOMERS);
   const [users, setUsers] = useState<ShopUser[]>(() => loadUsers());
   const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
+  const [loginSkipped, setLoginSkipped] = useState<boolean>(() => loadLoginSkipped());
   const [customers, setCustomers] = useState<CustomerJob[]>(() => loadCustomers());
   const [videos, setVideos] = useState<RepairVideo[]>(() => loadVideos());
   const [followsMap, setFollowsMap] = useState<Record<string, string[]>>(() => loadFollows());
@@ -82,6 +85,7 @@ export default function App() {
   // Persist updates to localStorage
   useEffect(() => saveUsers(users), [users]);
   useEffect(() => saveSessionUserId(sessionUserId), [sessionUserId]);
+  useEffect(() => saveLoginSkipped(loginSkipped), [loginSkipped]);
   useEffect(() => saveCustomers(customers), [customers]);
   useEffect(() => saveVideos(videos), [videos]);
   useEffect(() => saveFollows(followsMap), [followsMap]);
@@ -118,6 +122,7 @@ export default function App() {
       );
       if (!matched) return false;
       setSessionUserId(matched.id);
+      setLoginSkipped(false);
       notify(`Welcome back, ${matched.ownerName}`, 'success');
       return true;
     },
@@ -157,14 +162,21 @@ export default function App() {
       };
       setUsers((prev) => [...prev, newUser]);
       setSessionUserId(newUser.id);
+      setLoginSkipped(false);
       notify(`Shop account created for ${data.shopName}`, 'success');
       return { ok: true };
     },
     [users, notify]
   );
 
+  const handleSkipLogin = useCallback(() => {
+    setLoginSkipped(true);
+    setActiveTab(AppTab.CUSTOMERS);
+  }, []);
+
   const handleSignOut = useCallback(() => {
     setSessionUserId(null);
+    setLoginSkipped(true);
     notify('Signed out of your shop account.', 'info');
   }, [notify]);
 
@@ -187,13 +199,12 @@ export default function App() {
     (
       data: Omit<CustomerJob, 'id' | 'ownerId' | 'ticketNo' | 'createdAt' | 'updatedAt'>
     ) => {
-      if (!currentUser) return;
       const nowIso = new Date().toISOString();
       setCustomers((prev) => {
         const nextJob: CustomerJob = {
           ...data,
           id: `job-${Date.now()}`,
-          ownerId: currentUser.id,
+          ownerId: currentUser?.id ?? 'local-guest',
           ticketNo: generateTicketNo(prev),
           createdAt: nowIso,
           updatedAt: nowIso,
@@ -356,6 +367,23 @@ export default function App() {
     handleUpdateProfile(currentUser.id, { isPremium: false, premiumExpiresAt: undefined });
     notify('Premium plan cancelled.', 'info');
   }, [currentUser, handleUpdateProfile, notify]);
+
+  if (!currentUser && !loginSkipped) {
+    return (
+      <div className="min-h-screen bg-[#060A12] text-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md">
+          <AuthPanel
+            users={users}
+            onSignIn={handleSignIn}
+            onSignUp={handleSignUp}
+            onSkip={handleSkipLogin}
+            heading="Welcome to RD Mobile Repair Pro"
+          />
+        </div>
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#060A12] text-slate-100 flex">

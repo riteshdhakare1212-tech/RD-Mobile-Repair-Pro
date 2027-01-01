@@ -118,7 +118,9 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const scopedCustomers = useMemo(() => {
     if (!currentUser) return customers;
     if (currentUser.role === 'admin') return customers;
-    return customers.filter((c) => c.ownerId === currentUser.id);
+    return customers.filter(
+      (c) => c.ownerId === currentUser.id || c.ownerId === 'local-guest'
+    );
   }, [customers, currentUser]);
 
   const kpis = useMemo(() => {
@@ -172,10 +174,6 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   const openNewForm = () => {
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
     setEditingJob(null);
     setForm(EMPTY_FORM);
     setFormError('');
@@ -184,10 +182,6 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   };
 
   const openEditForm = (job: CustomerJob) => {
-    if (!currentUser) {
-      onRequireAuth();
-      return;
-    }
     setEditingJob(job);
     setForm({
       customerName: job.customerName,
@@ -678,10 +672,6 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                       key={status}
                       type="button"
                       onClick={() => {
-                        if (!currentUser) {
-                          onRequireAuth();
-                          return;
-                        }
                         onUpdateCustomer(activeDetailJob.id, { status });
                         onNotify(`Marked ${activeDetailJob.ticketNo} as ${status}`, 'success');
                       }}
