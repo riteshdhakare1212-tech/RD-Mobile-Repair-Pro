@@ -1,5 +1,7 @@
 import {
   CustomerJob,
+  PaymentSettings,
+  PremiumPaymentRequest,
   RepairCategory,
   RepairStatus,
   RepairVideo,
@@ -12,6 +14,7 @@ import {
   REEL_DISPLAY_URL,
   REEL_UFS_URL,
 } from './assets';
+import { SHARED_VIDEOS } from './sharedFeed';
 
 const STORAGE_KEYS = {
   users: 'rd_pro_users_v1',
@@ -20,6 +23,19 @@ const STORAGE_KEYS = {
   videos: 'rd_pro_videos_v1',
   follows: 'rd_pro_follows_v1',
   loginSkipped: 'rd_pro_login_skipped_v1',
+  paymentSettings: 'rd_pro_payment_settings_v1',
+  paymentRequests: 'rd_pro_payment_requests_v1',
+};
+
+export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
+  monthlyPrice: 99,
+  upiId: 'riteshdhakare742@nyes',
+  accountHolderName: 'RITESH SANJAY DHAKARE',
+  bankName: '',
+  accountNumber: '',
+  ifscCode: '',
+  supportPhone: '9370199697',
+  qrImageUrl: '/assets/aistudio/NaviQR_RITESH_SANJAY_DHAKARE_01012027184025620_4d40710b.png',
 };
 
 const now = Date.now();
@@ -352,8 +368,16 @@ export function saveCustomers(customers: CustomerJob[]): void {
 export function loadVideos(): RepairVideo[] {
   const list = readJson<RepairVideo[]>(STORAGE_KEYS.videos, []);
   if (list.length === 0 && !localStorage.getItem(STORAGE_KEYS.videos)) {
-    writeJson(STORAGE_KEYS.videos, DEFAULT_VIDEOS);
-    return DEFAULT_VIDEOS;
+    const initial = [...SHARED_VIDEOS, ...DEFAULT_VIDEOS];
+    writeJson(STORAGE_KEYS.videos, initial);
+    return initial;
+  }
+  const existingIds = new Set(list.map((v) => v.id));
+  const missingShared = SHARED_VIDEOS.filter((v) => !existingIds.has(v.id));
+  if (missingShared.length > 0) {
+    const merged = [...missingShared, ...list];
+    writeJson(STORAGE_KEYS.videos, merged);
+    return merged;
   }
   return list;
 }
@@ -370,6 +394,32 @@ export function loadFollows(): Record<string, string[]> {
 
 export function saveFollows(follows: Record<string, string[]>): void {
   writeJson(STORAGE_KEYS.follows, follows);
+}
+
+export function loadPaymentSettings(): PaymentSettings {
+  const saved = readJson<Partial<PaymentSettings>>(STORAGE_KEYS.paymentSettings, {});
+  return {
+    ...DEFAULT_PAYMENT_SETTINGS,
+    ...saved,
+    monthlyPrice: Number(saved.monthlyPrice) > 0 ? Number(saved.monthlyPrice) : 99,
+    upiId: saved.upiId?.trim() || DEFAULT_PAYMENT_SETTINGS.upiId,
+    accountHolderName:
+      saved.accountHolderName?.trim() || DEFAULT_PAYMENT_SETTINGS.accountHolderName,
+    supportPhone: saved.supportPhone?.trim() || DEFAULT_PAYMENT_SETTINGS.supportPhone,
+    qrImageUrl: saved.qrImageUrl?.trim() || DEFAULT_PAYMENT_SETTINGS.qrImageUrl,
+  };
+}
+
+export function savePaymentSettings(settings: PaymentSettings): void {
+  writeJson(STORAGE_KEYS.paymentSettings, settings);
+}
+
+export function loadPaymentRequests(): PremiumPaymentRequest[] {
+  return readJson<PremiumPaymentRequest[]>(STORAGE_KEYS.paymentRequests, []);
+}
+
+export function savePaymentRequests(requests: PremiumPaymentRequest[]): void {
+  writeJson(STORAGE_KEYS.paymentRequests, requests);
 }
 
 export function generateTicketNo(existing: CustomerJob[]): string {

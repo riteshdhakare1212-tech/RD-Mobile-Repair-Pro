@@ -16,11 +16,15 @@ import {
   AlertCircle,
   Camera,
   ImagePlus,
+  Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
   ALL_STATUSES,
   CustomerJob,
+  DeviceLockType,
   RepairCategory,
   RepairStatus,
   ShopUser,
@@ -33,6 +37,11 @@ import {
   savePhotoBlob,
 } from '../lib/photoStore';
 import { CustomerPhotoTile } from './CustomerPhotoTile';
+import {
+  DeviceLockPicker,
+  DevicePatternPreview,
+  getLockTypeLabel,
+} from './DeviceLockPicker';
 
 interface CustomerDetailsViewProps {
   customers: CustomerJob[];
@@ -67,6 +76,8 @@ interface FormState {
   labourCost: string;
   warrantyDays: string;
   notes: string;
+  lockType: DeviceLockType;
+  lockValue: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -81,6 +92,8 @@ const EMPTY_FORM: FormState = {
   labourCost: '0',
   warrantyDays: '30',
   notes: '',
+  lockType: 'none',
+  lockValue: '',
 };
 
 export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
@@ -108,6 +121,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
   const [processingPhotos, setProcessingPhotos] = useState(false);
   const [savingForm, setSavingForm] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [showDetailLock, setShowDetailLock] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -195,10 +209,13 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       labourCost: String(job.labourCost),
       warrantyDays: String(job.warrantyDays),
       notes: job.notes ?? '',
+      lockType: job.lockType ?? 'none',
+      lockValue: job.lockValue ?? '',
     });
     setFormError('');
     resetPhotoState(job.photos ?? []);
     setSelectedJob(null);
+    setShowDetailLock(false);
     setIsFormOpen(true);
   };
 
@@ -271,6 +288,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
       }
 
       const finalPhotos = [...existingPhotoKeys, ...savedNewKeys];
+      const cleanedLockValue = form.lockType === 'none' ? '' : form.lockValue.trim();
+      const finalLockType: DeviceLockType = cleanedLockValue ? form.lockType : 'none';
 
       if (editingJob) {
         onUpdateCustomer(editingJob.id, {
@@ -286,6 +305,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           warrantyDays,
           notes: form.notes.trim(),
           photos: finalPhotos,
+          lockType: finalLockType,
+          lockValue: cleanedLockValue,
         });
         onNotify(`Updated ${editingJob.ticketNo} for ${form.customerName.trim()}`, 'success');
       } else {
@@ -302,6 +323,8 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
           warrantyDays,
           notes: form.notes.trim(),
           photos: finalPhotos,
+          lockType: finalLockType,
+          lockValue: cleanedLockValue,
         });
         onNotify(`Registered repair job for ${form.customerName.trim()}`, 'success');
       }
@@ -477,6 +500,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 key={job.id}
                 onClick={() => {
                   setConfirmDeleteId(null);
+                  setShowDetailLock(false);
                   setSelectedJob(job);
                 }}
                 role="button"
@@ -484,6 +508,7 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    setShowDetailLock(false);
                     setSelectedJob(job);
                   }
                 }}
@@ -528,6 +553,15 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                         <span className="text-slate-600">·</span>
                         <span className="font-sans text-blue-400">
                           {job.photos.length} {job.photos.length === 1 ? 'photo' : 'photos'}
+                        </span>
+                      </>
+                    )}
+                    {job.lockType && job.lockType !== 'none' && job.lockValue && (
+                      <>
+                        <span className="text-slate-600">·</span>
+                        <span className="inline-flex items-center gap-1 font-sans text-amber-400">
+                          <Lock className="h-3 w-3" />
+                          {getLockTypeLabel(job.lockType)}
                         </span>
                       </>
                     )}
@@ -615,6 +649,48 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   </p>
                 </div>
               )}
+              {activeDetailJob.lockType &&
+                activeDetailJob.lockType !== 'none' &&
+                activeDetailJob.lockValue && (
+                  <div className="sm:col-span-2 rounded-xl bg-[#060A12] border border-slate-800/80 p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-400">
+                        <Lock className="h-3.5 w-3.5" />
+                        {getLockTypeLabel(activeDetailJob.lockType)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowDetailLock((s) => !s)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#131E36] hover:bg-[#1A2947] border border-slate-700/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 cursor-pointer"
+                      >
+                        {showDetailLock ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            Hide
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            Reveal
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    {showDetailLock ? (
+                      activeDetailJob.lockType === 'pattern' ? (
+                        <DevicePatternPreview pattern={activeDetailJob.lockValue} />
+                      ) : (
+                        <p className="text-base font-mono font-bold tracking-widest text-white select-all">
+                          {activeDetailJob.lockValue}
+                        </p>
+                      )
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        Hidden for privacy — tap Reveal to view customer unlock code.
+                      </p>
+                    )}
+                  </div>
+                )}
             </div>
 
             {/* Saved Mobile Photos inside Job Details */}
@@ -944,10 +1020,19 @@ export const CustomerDetailsView: React.FC<CustomerDetailsViewProps> = ({
                   type="text"
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="SIM tray received, lock code, parts ordered..."
+                  placeholder="SIM tray received, back cover cracked, parts ordered..."
                   className="w-full min-h-[44px] rounded-xl bg-[#060A12] border border-slate-800 px-3.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
                 />
               </div>
+
+              {/* Device Screen Lock (PIN / Pattern / Password) */}
+              <DeviceLockPicker
+                lockType={form.lockType}
+                lockValue={form.lockValue}
+                onChange={(nextType, nextValue) =>
+                  setForm((prev) => ({ ...prev, lockType: nextType, lockValue: nextValue }))
+                }
+              />
 
               {/* Mobile Photos Section */}
               <div className="space-y-2.5 pt-1">

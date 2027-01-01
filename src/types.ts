@@ -63,6 +63,8 @@ export interface ShopUser {
   createdAt: string;
 }
 
+export type DeviceLockType = 'none' | 'pin' | 'pattern' | 'password';
+
 export interface CustomerJob {
   id: string;
   ownerId: string;
@@ -79,6 +81,8 @@ export interface CustomerJob {
   notes?: string;
   warrantyDays: number;
   photos?: string[];
+  lockType?: DeviceLockType;
+  lockValue?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +111,8 @@ export interface RepairVideo {
   thumbnailUrl: string;
   /** Key in IndexedDB video store when uploaded locally */
   localVideoKey?: string;
+  /** Public video URL (direct MP4/WebM or YouTube / Shorts link) playable on any device */
+  videoUrl?: string;
   /** Duration text shown in feed */
   duration: string;
   isPremium: boolean;
@@ -122,4 +128,33 @@ export interface ToastMessage {
   id: string;
   text: string;
   tone?: 'info' | 'success' | 'error';
+}
+
+export interface PaymentSettings {
+  monthlyPrice: number;
+  upiId: string;
+  accountHolderName: string;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string;
+  supportPhone: string;
+  qrImageUrl?: string;
+}
+
+export type PaymentRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PremiumPaymentRequest {
+  id: string;
+  userId: string;
+  ownerName: string;
+  shopName: string;
+  phone: string;
+  email: string;
+  amount: number;
+  method: 'upi' | 'bank';
+  utrNumber: string;
+  note?: string;
+  status: PaymentRequestStatus;
+  createdAt: string;
+  reviewedAt?: string;
 }

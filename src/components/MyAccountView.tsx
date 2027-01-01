@@ -12,23 +12,31 @@ import {
   Trash2,
   Ban,
   Upload,
+  Landmark,
+  Clock,
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
   CustomerJob,
+  PaymentSettings,
+  PremiumPaymentRequest,
   RepairCategory,
   RepairVideo,
   ShopUser,
 } from '../types';
-import { formatCompactCount, getInitials } from '../lib/assets';
+import { formatCompactCount, formatRelativeDate, getInitials } from '../lib/assets';
+import { parseVideoUrl } from '../lib/videoUrl';
 import { AuthPanel } from './AuthModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { PremiumPaymentModal } from './PremiumPaymentModal';
 
 interface MyAccountViewProps {
   currentUser: ShopUser | null;
   users: ShopUser[];
   customers: CustomerJob[];
   videos: RepairVideo[];
+  paymentSettings: PaymentSettings;
+  paymentRequests: PremiumPaymentRequest[];
   onSignIn: (email: string, password: string) => boolean;
   onSignUp: (data: {
     ownerName: string;
@@ -44,7 +52,14 @@ interface MyAccountViewProps {
   onDeleteUser: (userId: string) => void;
   onToggleVideoPremium: (videoId: string) => void;
   onDeleteVideo: (videoId: string) => void;
-  onActivatePremium: () => void;
+  onSubmitPaymentRequest: (data: {
+    method: 'upi' | 'bank';
+    utrNumber: string;
+    note?: string;
+  }) => void;
+  onApprovePaymentRequest: (requestId: string) => void;
+  onRejectPaymentRequest: (requestId: string) => void;
+  onSavePaymentSettings: (settings: PaymentSettings) => void;
   onCancelPremium: () => void;
   onGoToUpload: () => void;
   onNotify: (text: string, tone?: 'info' | 'success' | 'error') => void;
@@ -55,6 +70,8 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
   users,
   customers,
   videos,
+  paymentSettings,
+  paymentRequests,
   onSignIn,
   onSignUp,
   onSignOut,
@@ -62,13 +79,18 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
   onDeleteUser,
   onToggleVideoPremium,
   onDeleteVideo,
-  onActivatePremium,
+  onSubmitPaymentRequest,
+  onApprovePaymentRequest,
+  onRejectPaymentRequest,
+  onSavePaymentSettings,
   onCancelPremium,
   onGoToUpload,
   onNotify,
 }) => {
   const [editing, setEditing] = useState(false);
-  const [adminTab, setAdminTab] = useState<'users' | 'videos'>('users');
+  const [adminTab, setAdminTab] = useState<'users' | 'videos' | 'payments'>('users');
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [payForm, setPayForm] = useState<PaymentSettings>(paymentSettings);
   const [editForm, setEditForm] = useState({
     ownerName: '',
     shopName: '',
@@ -91,8 +113,28 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
     );
   }
 
+  const price = paymentSettings.monthlyPrice || 99;
+  const myPaymentRequests = paymentRequests.filter((r) => r.userId === currentUser.id);
+  const myPendingRequest = myPaymentRequests.find((r) => r.status === 'pending') ?? null;
+  const pendingRequestsCount = paymentRequests.filter((r) => r.status === 'pending').length;
+
   const myJobsCount = customers.filter((c) => c.ownerId === currentUser.id).length;
   const myVideosCount = videos.filter((v) => v.authorId === currentUser.id).length;
+
+  const handleSavePaySettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSavePaymentSettings({
+      ...payForm,
+      monthlyPrice: 99,
+      upiId: payForm.upiId.trim(),
+      accountHolderName: payForm.accountHolderName.trim(),
+      bankName: payForm.bankName.trim(),
+      accountNumber: payForm.accountNumber.trim(),
+      ifscCode: payForm.ifscCode.trim().toUpperCase(),
+      supportPhone: payForm.supportPhone.trim(),
+    });
+    onNotify('Receiving UPI & Bank Account details saved.', 'success');
+  };
 
   const startEditing = () => {
     setEditForm({
@@ -358,7 +400,7 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
 
       {/* Subscription & Tools Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Premium ₹49/mo card */}
+        {/* Premium ₹99/mo card */}
         <div className="rounded-2xl bg-[#0D1526] border border-slate-800/80 p-5 flex flex-col justify-between gap-4">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-amber-400">
@@ -367,14 +409,20 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
             </div>
             <h3 className="text-lg font-bold text-white">
               {currentUser.isPremium || currentUser.role === 'admin'
-                ? 'Active — ₹49 / month'
-                : '₹49 / month plan'}
+                ? `Active — ₹${price} / month`
+                : `₹${price} / month (Google Drive Videos)`}
             </h3>
             <p className="text-xs text-slate-400 leading-relaxed">
               {currentUser.isPremium || currentUser.role === 'admin'
-                ? 'All advanced UFS, eMMC, and 5G Network IC academy tutorials are unlocked.'
-                : 'Unlock all admin-curated chip-level repair masterclasses on this device.'}
+                ? 'All Google Drive & Premium training videos are unlocked for your account.'
+                : 'YouTube & Instagram videos open FREE. Google Drive training videos unlock after ₹99 account transfer verification.'}
             </p>
+            {myPendingRequest && !currentUser.isPremium && currentUser.role !== 'admin' && (
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-300 pt-1">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                Transfer verification pending (UTR: {myPendingRequest.utrNumber})
+              </p>
+            )}
           </div>
           {currentUser.role === 'admin' ? (
             <p className="text-xs font-medium text-emerald-400">Included with Admin role</p>
@@ -389,10 +437,12 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
           ) : (
             <button
               type="button"
-              onClick={onActivatePremium}
+              onClick={() => setShowPaymentModal(true)}
               className="min-h-[44px] w-full rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer"
             >
-              Subscribe for ₹49/month (Preview)
+              {myPendingRequest
+                ? 'View Verification Status'
+                : `Pay ₹${price}/month to Unlock`}
             </button>
           )}
         </div>
@@ -460,7 +510,7 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
             </div>
           </div>
 
-          <div className="inline-flex p-1 rounded-xl bg-[#060A12] border border-slate-800">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-[#060A12] border border-slate-800 gap-1">
             <button
               type="button"
               onClick={() => setAdminTab('users')}
@@ -478,6 +528,18 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
               }`}
             >
               Videos ({videos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPayForm(paymentSettings);
+                setAdminTab('payments');
+              }}
+              className={`min-h-[36px] px-4 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                adminTab === 'payments' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Payments{pendingRequestsCount > 0 ? ` (${pendingRequestsCount})` : ''}
             </button>
           </div>
 
@@ -517,7 +579,7 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
                               : 'bg-[#131E36] border border-slate-700 text-slate-300'
                           }`}
                         >
-                          {u.isPremium ? 'Premium On' : 'Grant ₹49'}
+                          {u.isPremium ? 'Premium On' : `Grant ₹${price}`}
                         </button>
                         <button
                           type="button"
@@ -550,56 +612,266 @@ export const MyAccountView: React.FC<MyAccountViewProps> = ({
                 </div>
               ))}
             </div>
-          ) : (
+          ) : adminTab === 'videos' ? (
             <div className="divide-y divide-slate-800/70 rounded-xl border border-slate-800/80 bg-[#060A12] overflow-hidden">
-              {videos.map((v) => (
-                <div
-                  key={v.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={v.thumbnailUrl}
-                      alt={v.title}
-                      referrerPolicy="no-referrer"
-                      className="h-12 w-16 rounded-lg object-cover shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white line-clamp-1">{v.title}</p>
-                      <p className="text-xs text-slate-400 mt-0.5 truncate">
-                        {v.shopName} · {v.category} · {v.isPremium ? 'Premium ₹49' : 'Free'}
-                      </p>
+              {videos.map((v) => {
+                const parsedKind = v.videoUrl ? parseVideoUrl(v.videoUrl).kind : null;
+                const lockedByRule = parsedKind === 'gdrive';
+                const freeByRule = parsedKind === 'youtube' || parsedKind === 'instagram';
+                const tierLabel = freeByRule
+                  ? `Free (${parsedKind === 'youtube' ? 'YouTube' : 'Instagram'})`
+                  : lockedByRule
+                    ? `Premium ₹${price} (Google Drive)`
+                    : v.isPremium
+                      ? `Premium ₹${price}`
+                      : 'Free';
+
+                return (
+                  <div
+                    key={v.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={v.thumbnailUrl}
+                        alt={v.title}
+                        referrerPolicy="no-referrer"
+                        className="h-12 w-16 rounded-lg object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-white line-clamp-1">{v.title}</p>
+                        <p className="text-xs text-slate-400 mt-0.5 truncate">
+                          {v.shopName} · {v.category} · {tierLabel}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {!freeByRule && !lockedByRule && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleVideoPremium(v.id)}
+                          className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer ${
+                            v.isPremium
+                              ? 'bg-amber-950/60 border border-amber-700/60 text-amber-300'
+                              : 'bg-[#131E36] border border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {v.isPremium ? 'Set Free' : 'Set Premium'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteVideo(v.id);
+                          onNotify('Video removed.', 'info');
+                        }}
+                        className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-rose-950/50 border border-rose-800/60 text-rose-300 hover:bg-rose-900/60 cursor-pointer"
+                        aria-label={`Delete ${v.title}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onToggleVideoPremium(v.id)}
-                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold cursor-pointer ${
-                        v.isPremium
-                          ? 'bg-amber-950/60 border border-amber-700/60 text-amber-300'
-                          : 'bg-[#131E36] border border-slate-700 text-slate-300'
-                      }`}
-                    >
-                      {v.isPremium ? 'Set Free' : 'Set Premium'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onDeleteVideo(v.id);
-                        onNotify('Video removed.', 'info');
-                      }}
-                      className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-rose-950/50 border border-rose-800/60 text-rose-300 hover:bg-rose-900/60 cursor-pointer"
-                      aria-label={`Delete ${v.title}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Receiving Account Settings */}
+              <form
+                onSubmit={handleSavePaySettings}
+                className="rounded-xl border border-slate-800/80 bg-[#060A12] p-4 sm:p-5 space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <Landmark className="h-4 w-4 text-blue-400" />
+                  <div>
+                    <h3 className="text-sm font-bold text-white">
+                      Your Receiving Account (₹{price} Google Drive Unlock)
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Users see these details when paying ₹{price} to unlock Google Drive videos.
+                    </p>
                   </div>
                 </div>
-              ))}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      UPI ID (PhonePe / GPay / Paytm)
+                    </label>
+                    <input
+                      type="text"
+                      value={payForm.upiId}
+                      onChange={(e) => setPayForm({ ...payForm, upiId: e.target.value })}
+                      placeholder="yourname@okaxis"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Account Holder Name
+                    </label>
+                    <input
+                      type="text"
+                      value={payForm.accountHolderName}
+                      onChange={(e) =>
+                        setPayForm({ ...payForm, accountHolderName: e.target.value })
+                      }
+                      placeholder="Full name as per bank"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Bank Name
+                    </label>
+                    <input
+                      type="text"
+                      value={payForm.bankName}
+                      onChange={(e) => setPayForm({ ...payForm, bankName: e.target.value })}
+                      placeholder="e.g. State Bank of India"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Account Number
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={payForm.accountNumber}
+                      onChange={(e) =>
+                        setPayForm({ ...payForm, accountNumber: e.target.value.replace(/[^0-9]/g, '') })
+                      }
+                      placeholder="Bank account number"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      IFSC Code
+                    </label>
+                    <input
+                      type="text"
+                      value={payForm.ifscCode}
+                      onChange={(e) =>
+                        setPayForm({ ...payForm, ifscCode: e.target.value.toUpperCase() })
+                      }
+                      placeholder="e.g. SBIN0001234"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Payment Help Phone / WhatsApp
+                    </label>
+                    <input
+                      type="tel"
+                      value={payForm.supportPhone}
+                      onChange={(e) => setPayForm({ ...payForm, supportPhone: e.target.value })}
+                      placeholder="10-digit support number"
+                      className="w-full min-h-[42px] rounded-xl bg-[#0D1526] border border-slate-800 px-3 text-sm font-mono text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="min-h-[42px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer"
+                >
+                  Save Account Details
+                </button>
+              </form>
+
+              {/* Transfer Verification Queue */}
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-semibold text-slate-300">
+                  Transfer Verification Requests ({paymentRequests.length})
+                </h3>
+                {paymentRequests.length === 0 ? (
+                  <div className="rounded-xl border border-slate-800/80 bg-[#060A12] p-6 text-center">
+                    <p className="text-xs text-slate-400">
+                      No payment transfer requests submitted yet.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-800/70 rounded-xl border border-slate-800/80 bg-[#060A12] overflow-hidden">
+                    {[...paymentRequests]
+                      .sort(
+                        (a, b) =>
+                          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+                      )
+                      .map((req) => (
+                        <div
+                          key={req.id}
+                          className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-semibold text-white truncate">
+                              {req.shopName} · {req.ownerName}
+                            </p>
+                            <p className="text-xs text-slate-300 font-mono">
+                              ₹{req.amount} · {req.method === 'upi' ? 'UPI' : 'Bank'} · UTR:{' '}
+                              <span className="text-blue-300">{req.utrNumber}</span>
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              {req.phone} · {formatRelativeDate(req.createdAt)}
+                              {req.note ? ` · ${req.note}` : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {req.status === 'pending' ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onApprovePaymentRequest(req.id)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+                                >
+                                  Approve & Unlock
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRejectPaymentRequest(req.id)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 text-xs font-semibold text-rose-300 cursor-pointer"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            ) : (
+                              <span
+                                className={`text-xs font-semibold px-2.5 py-1 rounded-lg ${
+                                  req.status === 'approved'
+                                    ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-700/50'
+                                    : 'bg-rose-950/60 text-rose-300 border border-rose-800/50'
+                                }`}
+                              >
+                                {req.status === 'approved' ? 'Approved' : 'Rejected'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
+      )}
+
+      {/* Premium ₹99 Account Transfer Modal */}
+      {showPaymentModal && (
+        <PremiumPaymentModal
+          currentUser={currentUser}
+          paymentSettings={paymentSettings}
+          userRequests={myPaymentRequests}
+          onSubmitRequest={onSubmitPaymentRequest}
+          onRequireAuth={() => setShowPaymentModal(false)}
+          onClose={() => setShowPaymentModal(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );

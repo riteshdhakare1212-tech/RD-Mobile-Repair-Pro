@@ -8,6 +8,8 @@ import {
 import {
   AppTab,
   CustomerJob,
+  PaymentSettings,
+  PremiumPaymentRequest,
   RepairCategory,
   RepairVideo,
   ShopUser,
@@ -18,12 +20,16 @@ import {
   loadCustomers,
   loadFollows,
   loadLoginSkipped,
+  loadPaymentRequests,
+  loadPaymentSettings,
   loadSessionUserId,
   loadUsers,
   loadVideos,
   saveCustomers,
   saveFollows,
   saveLoginSkipped,
+  savePaymentRequests,
+  savePaymentSettings,
   saveSessionUserId,
   saveUsers,
   saveVideos,
@@ -79,6 +85,12 @@ export default function App() {
   const [customers, setCustomers] = useState<CustomerJob[]>(() => loadCustomers());
   const [videos, setVideos] = useState<RepairVideo[]>(() => loadVideos());
   const [followsMap, setFollowsMap] = useState<Record<string, string[]>>(() => loadFollows());
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() =>
+    loadPaymentSettings()
+  );
+  const [paymentRequests, setPaymentRequests] = useState<PremiumPaymentRequest[]>(() =>
+    loadPaymentRequests()
+  );
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -89,6 +101,8 @@ export default function App() {
   useEffect(() => saveCustomers(customers), [customers]);
   useEffect(() => saveVideos(videos), [videos]);
   useEffect(() => saveFollows(followsMap), [followsMap]);
+  useEffect(() => savePaymentSettings(paymentSettings), [paymentSettings]);
+  useEffect(() => savePaymentRequests(paymentRequests), [paymentRequests]);
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
@@ -353,14 +367,66 @@ export default function App() {
     [currentUser, followsMap, notify]
   );
 
-  const handleActivatePremium = useCallback(() => {
-    if (!currentUser) return;
-    handleUpdateProfile(currentUser.id, {
-      isPremium: true,
-      premiumExpiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
-    });
-    notify('Premium ₹49/mo plan activated on this device!', 'success');
-  }, [currentUser, handleUpdateProfile, notify]);
+  const handleSubmitPaymentRequest = useCallback(
+    (data: { method: 'upi' | 'bank'; utrNumber: string; note?: string }) => {
+      if (!currentUser) return;
+      const newRequest: PremiumPaymentRequest = {
+        id: `pay-${Date.now()}`,
+        userId: currentUser.id,
+        ownerName: currentUser.ownerName,
+        shopName: currentUser.shopName,
+        phone: currentUser.phone,
+        email: currentUser.email,
+        amount: paymentSettings.monthlyPrice || 99,
+        method: data.method,
+        utrNumber: data.utrNumber.trim(),
+        note: data.note?.trim() || undefined,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      setPaymentRequests((prev) => [newRequest, ...prev]);
+      notify('Transfer details submitted! Premium unlocks after verification.', 'success');
+    },
+    [currentUser, paymentSettings.monthlyPrice, notify]
+  );
+
+  const handleApprovePaymentRequest = useCallback(
+    (requestId: string) => {
+      const target = paymentRequests.find((r) => r.id === requestId);
+      if (!target) return;
+      const nowIso = new Date().toISOString();
+      setPaymentRequests((prev) =>
+        prev.map((r) =>
+          r.id === requestId ? { ...r, status: 'approved', reviewedAt: nowIso } : r
+        )
+      );
+      handleUpdateProfile(target.userId, {
+        isPremium: true,
+        premiumExpiresAt: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString(),
+      });
+      notify(`Approved ₹${target.amount} transfer — unlocked ${target.shopName}.`, 'success');
+    },
+    [paymentRequests, handleUpdateProfile, notify]
+  );
+
+  const handleRejectPaymentRequest = useCallback(
+    (requestId: string) => {
+      const target = paymentRequests.find((r) => r.id === requestId);
+      if (!target) return;
+      const nowIso = new Date().toISOString();
+      setPaymentRequests((prev) =>
+        prev.map((r) =>
+          r.id === requestId ? { ...r, status: 'rejected', reviewedAt: nowIso } : r
+        )
+      );
+      notify(`Rejected transfer request from ${target.shopName}.`, 'info');
+    },
+    [paymentRequests, notify]
+  );
+
+  const handleSavePaymentSettings = useCallback((nextSettings: PaymentSettings) => {
+    setPaymentSettings(nextSettings);
+  }, []);
 
   const handleCancelPremium = useCallback(() => {
     if (!currentUser) return;
@@ -488,11 +554,13 @@ export default function App() {
               users={users}
               currentUser={currentUser}
               followedIds={followedIds}
+              paymentSettings={paymentSettings}
+              paymentRequests={paymentRequests}
               onToggleLike={handleToggleLike}
               onAddComment={handleAddComment}
               onShareVideo={handleShareVideo}
               onToggleFollow={handleToggleFollow}
-              onActivatePremium={handleActivatePremium}
+              onSubmitPaymentRequest={handleSubmitPaymentRequest}
               onRequireAuth={() => setShowAuthModal(true)}
               onNotify={notify}
             />
@@ -518,6 +586,8 @@ export default function App() {
               users={users}
               customers={customers}
               videos={videos}
+              paymentSettings={paymentSettings}
+              paymentRequests={paymentRequests}
               onSignIn={handleSignIn}
               onSignUp={handleSignUp}
               onSignOut={handleSignOut}
@@ -525,7 +595,10 @@ export default function App() {
               onDeleteUser={handleDeleteUser}
               onToggleVideoPremium={handleToggleVideoPremium}
               onDeleteVideo={handleDeleteVideo}
-              onActivatePremium={handleActivatePremium}
+              onSubmitPaymentRequest={handleSubmitPaymentRequest}
+              onApprovePaymentRequest={handleApprovePaymentRequest}
+              onRejectPaymentRequest={handleRejectPaymentRequest}
+              onSavePaymentSettings={handleSavePaymentSettings}
               onCancelPremium={handleCancelPremium}
               onGoToUpload={() => setActiveTab(AppTab.UPLOAD)}
               onNotify={notify}

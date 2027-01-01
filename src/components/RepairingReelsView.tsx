@@ -20,9 +20,12 @@ import {
   UserPlus,
   UserCheck,
   Film,
+  ExternalLink,
 } from 'lucide-react';
 import {
   ALL_CATEGORIES,
+  PaymentSettings,
+  PremiumPaymentRequest,
   RepairCategory,
   RepairVideo,
   ShopUser,
@@ -34,17 +37,25 @@ import {
   PREMIUM_HERO_URL,
 } from '../lib/assets';
 import { getVideoBlobUrl } from '../lib/videoStore';
+import { parseVideoUrl } from '../lib/videoUrl';
+import { PremiumPaymentModal } from './PremiumPaymentModal';
 
 interface RepairingReelsViewProps {
   videos: RepairVideo[];
   users: ShopUser[];
   currentUser: ShopUser | null;
   followedIds: string[];
+  paymentSettings: PaymentSettings;
+  paymentRequests: PremiumPaymentRequest[];
   onToggleLike: (videoId: string) => void;
   onAddComment: (videoId: string, text: string) => void;
   onShareVideo: (videoId: string) => void;
   onToggleFollow: (targetUserId: string) => void;
-  onActivatePremium: () => void;
+  onSubmitPaymentRequest: (data: {
+    method: 'upi' | 'bank';
+    utrNumber: string;
+    note?: string;
+  }) => void;
   onRequireAuth: () => void;
   onNotify: (text: string, tone?: 'info' | 'success' | 'error') => void;
   initialSubView?: 'reels' | 'videos' | 'premium';
@@ -81,6 +92,74 @@ const VideoMedia: React.FC<{
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [video.localVideoKey]);
+
+  const parsedRemote = useMemo(
+    () => (video.videoUrl ? parseVideoUrl(video.videoUrl) : null),
+    [video.videoUrl]
+  );
+
+  if (parsedRemote?.kind === 'youtube' && !isLocked && playing) {
+    return (
+      <iframe
+        src={`${parsedRemote.embedUrl}&autoplay=1&mute=${muted ? '1' : '0'}`}
+        title={video.title}
+        className={`w-full h-full border-0 ${className}`}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        allowFullScreen
+      />
+    );
+  }
+
+  if (parsedRemote?.kind === 'gdrive' && !isLocked && playing) {
+    return (
+      <iframe
+        src={parsedRemote.embedUrl}
+        title={video.title}
+        className={`w-full h-full border-0 ${parsedRemote.isFolder ? 'bg-white' : 'bg-black'} ${className}`}
+        allow="autoplay; fullscreen"
+        allowFullScreen
+      />
+    );
+  }
+
+  if (parsedRemote?.kind === 'instagram' && !isLocked && playing) {
+    return (
+      <iframe
+        src={parsedRemote.embedUrl}
+        title={video.title}
+        className={`w-full h-full border-0 bg-white ${className}`}
+        allow="autoplay; encrypted-media; picture-in-picture"
+        allowFullScreen
+      />
+    );
+  }
+
+  if (parsedRemote?.kind === 'telegram' && !isLocked && playing) {
+    return (
+      <iframe
+        src={parsedRemote.embedUrl}
+        title={video.title}
+        className={`w-full h-full border-0 bg-[#060A12] ${className}`}
+        allow="autoplay; encrypted-media; fullscreen"
+        allowFullScreen
+      />
+    );
+  }
+
+  if (parsedRemote?.kind === 'direct' && !isLocked) {
+    return (
+      <video
+        src={parsedRemote.src}
+        poster={video.thumbnailUrl}
+        className={`w-full h-full object-cover ${className}`}
+        autoPlay={playing}
+        loop
+        muted={muted}
+        playsInline
+        controls={false}
+      />
+    );
+  }
 
   if (blobUrl && !isLocked) {
     return (
@@ -127,11 +206,13 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
   users,
   currentUser,
   followedIds,
+  paymentSettings,
+  paymentRequests,
   onToggleLike,
   onAddComment,
   onShareVideo,
   onToggleFollow,
-  onActivatePremium,
+  onSubmitPaymentRequest,
   onRequireAuth,
   onNotify,
   initialSubView = 'reels',
@@ -147,13 +228,28 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
   const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
 
+  const price = paymentSettings.monthlyPrice || 99;
   const hasPremiumAccess = Boolean(currentUser?.isPremium || currentUser?.role === 'admin');
+
+  const isVideoPremiumTier = (v: RepairVideo): boolean => {
+    if (v.videoUrl) {
+      const kind = parseVideoUrl(v.videoUrl).kind;
+      if (kind === 'youtube' || kind === 'instagram') return false;
+      if (kind === 'gdrive') return true;
+    }
+    return v.isPremium;
+  };
+
+  const myPaymentRequests = useMemo(
+    () => (currentUser ? paymentRequests.filter((r) => r.userId === currentUser.id) : []),
+    [paymentRequests, currentUser]
+  );
 
   const filteredVideos = useMemo(() => {
     const q = search.trim().toLowerCase();
     return videos
       .filter((v) => {
-        if (subView === 'premium') return v.isPremium;
+        if (subView === 'premium') return isVideoPremiumTier(v);
         return true;
       })
       .filter((v) => (selectedCategory === 'All' ? true : v.category === selectedCategory))
@@ -238,7 +334,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
   const openVideoInReels = (videoId: string) => {
     const targetVideo = videos.find((v) => v.id === videoId);
     if (!targetVideo) return;
-    if (targetVideo.isPremium && !hasPremiumAccess) {
+    if (isVideoPremiumTier(targetVideo) && !hasPremiumAccess) {
       setShowPremiumModal(true);
       return;
     }
@@ -272,7 +368,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
             [
               { id: 'reels', label: 'Reels' },
               { id: 'videos', label: 'All Videos' },
-              { id: 'premium', label: 'Premium ₹49' },
+              { id: 'premium', label: `Premium ₹${price}` },
             ] as const
           ).map((item) => (
             <button
@@ -369,7 +465,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                 RD Pro Learning Membership
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold text-white leading-tight">
-                Master chip-level repair for ₹49 / month
+                Master chip-level repair for ₹{price} / month
               </h2>
               <p className="text-sm text-slate-300 leading-relaxed max-w-xl">
                 Unlock admin-curated motherboard training videos covering UFS programming,
@@ -393,7 +489,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                     }}
                     className="min-h-[46px] px-6 rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold text-white transition-colors cursor-pointer"
                   >
-                    Subscribe ₹49 / month
+                    Pay ₹{price} / month to Unlock
                   </button>
                 )}
               </div>
@@ -437,7 +533,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
             <div className="relative aspect-[9/16] w-full max-h-[70vh] sm:max-h-[640px] rounded-2xl overflow-hidden bg-[#0A1120] border border-slate-800 shadow-2xl shadow-black/60">
               <div
                 onClick={() => {
-                  if (activeReel.isPremium && !hasPremiumAccess) {
+                  if (isVideoPremiumTier(activeReel) && !hasPremiumAccess) {
                     setShowPremiumModal(true);
                   } else {
                     setIsPlaying((p) => !p);
@@ -449,7 +545,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                   video={activeReel}
                   playing={isPlaying}
                   muted={isMuted}
-                  isLocked={activeReel.isPremium && !hasPremiumAccess}
+                  isLocked={isVideoPremiumTier(activeReel) && !hasPremiumAccess}
                 />
               </div>
 
@@ -481,22 +577,22 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                 </div>
               </div>
 
-              {/* Locked Overlay for Premium */}
-              {activeReel.isPremium && !hasPremiumAccess && (
+              {/* Locked Overlay for Premium / Google Drive */}
+              {isVideoPremiumTier(activeReel) && !hasPremiumAccess && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
                   <div className="h-14 w-14 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center mb-3">
                     <Lock className="h-6 w-6 text-amber-300" />
                   </div>
                   <p className="text-base font-bold text-white">Premium Training Video</p>
                   <p className="text-xs text-slate-300 mt-1 max-w-[240px]">
-                    Subscribe for ₹49 / month to unlock full academy tutorials.
+                    Transfer ₹{price} / month to unlock after verification.
                   </p>
                   <button
                     type="button"
                     onClick={() => setShowPremiumModal(true)}
                     className="mt-4 min-h-[44px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer"
                   >
-                    Unlock for ₹49/mo
+                    Unlock for ₹{price}/mo
                   </button>
                 </div>
               )}
@@ -607,6 +703,22 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                 <p className="text-xs text-slate-200/90 line-clamp-2 leading-relaxed">
                   {activeReel.description}
                 </p>
+                {activeReel.videoUrl && !(isVideoPremiumTier(activeReel) && !hasPremiumAccess) && (
+                  <a
+                    href={activeReel.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-black/65 hover:bg-black/85 border border-slate-600/60 px-2.5 py-1 text-[11px] font-semibold text-blue-300"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    {(() => {
+                      const p = parseVideoUrl(activeReel.videoUrl);
+                      return p.kind === 'gdrive' && p.isFolder
+                        ? 'Open Drive Folder'
+                        : 'Open Video Link';
+                    })()}
+                  </a>
+                )}
               </div>
             </div>
 
@@ -661,7 +773,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
-                      {v.isPremium && !hasPremiumAccess && (
+                      {isVideoPremiumTier(v) && !hasPremiumAccess && (
                         <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
                           <Lock className="h-3.5 w-3.5 text-amber-300" />
                         </div>
@@ -680,7 +792,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                         {formatCompactCount(v.views)} views · {formatCompactCount(v.likes)} likes
-                        {v.isPremium ? ' · Premium' : ''}
+                        {isVideoPremiumTier(v) ? ` · Premium ₹${price}` : ''}
                       </p>
                     </div>
                   </button>
@@ -693,7 +805,8 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
         /* VIDEO FEED GRID (All Videos or Premium) */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
           {filteredVideos.map((v) => {
-            const locked = v.isPremium && !hasPremiumAccess;
+            const isTierPremium = isVideoPremiumTier(v);
+            const locked = isTierPremium && !hasPremiumAccess;
             return (
               <div
                 key={v.id}
@@ -718,7 +831,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                   {locked ? (
                     <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300 bg-black/75 px-2.5 py-1 rounded">
                       <Lock className="h-3 w-3" />
-                      Premium ₹49
+                      Premium ₹{price}
                     </span>
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
@@ -732,7 +845,7 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
                 <div className="p-4 flex-1 flex flex-col gap-2">
                   <p className="text-xs text-blue-400 font-medium">
                     {v.category}
-                    {v.isPremium && (
+                    {isTierPremium && (
                       <>
                         <span className="text-slate-600 mx-1.5">·</span>
                         <span className="text-amber-400">Premium</span>
@@ -992,70 +1105,17 @@ export const RepairingReelsView: React.FC<RepairingReelsViewProps> = ({
         </div>
       )}
 
-      {/* Premium Subscription Modal */}
+      {/* Premium ₹99 Account Transfer Verification Modal */}
       {showPremiumModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowPremiumModal(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-[#0D1526] border border-slate-700/80 p-6 space-y-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400">
-                  <Crown className="h-4 w-4" />
-                  RD Pro Learning Plan
-                </p>
-                <h3 className="text-xl font-bold text-white mt-1">₹49 / month</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPremiumModal(false)}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <ul className="space-y-2.5 text-sm text-slate-200">
-              <li className="flex items-center gap-2.5">
-                <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                Full access to UFS, eMMC & 5G Network IC tutorials
-              </li>
-              <li className="flex items-center gap-2.5">
-                <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                Admin-verified motherboard schematic walkthroughs
-              </li>
-              <li className="flex items-center gap-2.5">
-                <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                Cancel or manage anytime inside My Account
-              </li>
-            </ul>
-
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Local preview mode: activating this plan unlocks Premium training videos on this
-              device without charging any real payment.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!currentUser) {
-                  setShowPremiumModal(false);
-                  onRequireAuth();
-                  return;
-                }
-                onActivatePremium();
-                setShowPremiumModal(false);
-              }}
-              className="w-full min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-500 text-sm font-semibold text-white transition-colors cursor-pointer"
-            >
-              Activate Premium (₹49/mo Preview)
-            </button>
-          </div>
-        </div>
+        <PremiumPaymentModal
+          currentUser={currentUser}
+          paymentSettings={paymentSettings}
+          userRequests={myPaymentRequests}
+          onSubmitRequest={onSubmitPaymentRequest}
+          onRequireAuth={onRequireAuth}
+          onClose={() => setShowPremiumModal(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );
